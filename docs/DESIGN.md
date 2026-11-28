@@ -128,7 +128,9 @@ Gamepad-forslag til kamp:
   - Tilfældigt loot i hulerne. Man ved aldrig, hvad man finder.
   - Huler, monstre og byernes varer fordeles tilfældigt på kortet ved start.
   - Hård strategi: rute, timing mod Blodmånen, hvornår man angriber en anden spiller, og hvad man bruger sit guld på.
-- Spillet slutter senest efter et fast antal Blodmåner (fx 4). Hvis ingen har fået Månehjertet hjem inden da, vinder den rigeste levende ridder. Så kan aftenen ikke trække ud.
+- **Ingen tidsgrænse.** Spillet slutter, når nogen bærer Månehjertet hjem. Vil man rydde alle huler, købe alt grej og nakke drager først, så må man det.
+- **Man kan ikke snyde sig til en hurtig sejr.** Den Blege Vogter er så hård, at en svag ridder ikke har en chance. Man skal have bygget sig op for at vinde. Et spil på 10 minutter må ikke være muligt.
+- **Spillerne skriver selv fortællingen.** Spillet blander sig ikke i, om to venner samarbejder om at redde riget, eller om én stikker alle i ryggen. Spillerne kan lave deres egne regler ("ingen går til alteret, før alle har plade"), og spillet skal kunne bære det.
 
 ## 8. Teknik
 - **Three.js + TypeScript + Vite** som et browserspil.
