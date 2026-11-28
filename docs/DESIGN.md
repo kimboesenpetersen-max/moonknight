@@ -18,7 +18,7 @@ Kort (på tur) → Begivenhed (monster / skat / by / anden spiller) → Kamp (re
 ```
 
 ### 3.1 Kortet (turbaseret)
-- Verden: **Askeriget**, et dødt kongerige delt i regioner: Grenskov, Sortmosen, Knogleklipperne, Ruinmarken og Den Blege Dal med Måne-alteret.
+- Verden: **Askeriget**, et dødt kongerige delt i regioner: Brændte Marker, Grenskov, Sortmosen, Knogleklipperne, Ruinmarken og Den Blege Dal med Måne-alteret.
 - Kortet er et net af felter i 3D. Kameraet svæver over det og følger den spiller, der har tur.
 - Hver tur slår du et terningslag med bevægelsespoint og vælger en rute.
 - Feltyper:
@@ -34,16 +34,28 @@ Kort (på tur) → Begivenhed (monster / skat / by / anden spiller) → Kamp (re
 - Vinder du, får du Månehjertet og skal bære det hjem til din borg. Alle andre ved nu, hvor du er.
 - Første ridder, der får Månehjertet hjem, vinder spillet.
 
-### 3.3 Kampe (realtid)
-- Kampen foregår i en lille 3D-arena, der ser ud som feltet, hvor den startede (skov, mose, ruin).
+### 3.3 Kampe (realtid) – SPILLETS VIGTIGSTE DEL
+Følelsen i kampen er alfa og omega. Intet andet i spillet er vigtigere. Den skal tunes med hænderne på en controller, ikke på papir (se 3.6).
+
+- Kampen foregår i en lille 3D-arena, der ser ud som feltet, hvor den startede (mark, skov, mose, klippe, ruin, by).
 - 1 mod 1 eller 1 mod en lille gruppe monstre. Spiller mod spiller, når to riddere lander på samme felt.
-- Handlinger:
+- **Grundhandlinger (alle riddere):**
   - Højt hug, mellemhug, lavt hug, stik
-  - Blok (holdes), parér (blok med præcis timing → modstanderen vakler)
-  - Undvig/rul, spark (bryder blok)
-  - Specialangreb fra våbenet
-- **Udholdenhed**: alle handlinger koster. En træt ridder er langsom og nem at ramme.
-- **Skade på kropsdele**: hoved, torso, arme, ben. Et afhugget ben betyder, at man kravler. En afhugget arm betyder intet skjold eller våben. Halshugning er instant død.
+  - Høj blok og lav blok (blok + stick op/ned). Det forkerte valg er et åbent hul.
+  - Parér: blok med præcis timing → modstanderen vakler og står åben et øjeblik.
+- **Man er tung.** Ingen gratis undvigelser. En ridder i plade ruller ikke.
+- **Våbenets egen handling** (det, der før hed "specialangreb"): hvert våben har ét ekstra træk, der passer til dets stil, så valget af våben ændrer måden, man kæmper på:
+  - Sværd: hurtig modstød lige efter en parade
+  - Økse: brutalt spark eller skulderstød, der bryder blokken og skaber en åbning (berserkerstil)
+  - Morgenstjerne: tungt overhåndsslag, der går igennem en høj blok
+  - Spyd: langt udfaldsstik med stor rækkevidde
+  - Tohåndssværd: bredt sving, der rammer flere fjender
+- **Rul kun i let rustning.** Læder giver et sidetrin/rul. Ringbrynje og plade gør ikke. Det er prisen for ikke at være beskyttet.
+- **Udholdenhed**: alle handlinger koster. En træt ridder er langsom, blokerer dårligt og er nem at ramme.
+- **Skade på kropsdele**: hoved, torso, arme, ben.
+  - Hugget ben af: ridderen styrter og er færdig. Kampen er tabt, og modstanderen kan give nådesstødet.
+  - Hugget skjoldarm af: ingen blok resten af kampen.
+  - Halshugning: død med det samme.
 - Spillere, der ikke er med i kampen, kan **satse guld** på udfaldet. Så har de noget at lave og nogen at heppe på.
 
 ### 3.4 Død
@@ -52,7 +64,11 @@ Kort (på tur) → Begivenhed (monster / skat / by / anden spiller) → Kamp (re
 
 ### 3.5 Progression
 - **Guld**: til udstyr i byerne.
-- **XP**: til træneren → styrke, udholdenhed, liv og smidighed.
+- **XP**: til træneren → fire stats:
+  - **Styrke**: mere skade og større chance for at hugge lemmer af.
+  - **Udholdenhed**: flere handlinger, før man bliver træt.
+  - **Liv**: tåler flere slag.
+  - **Smidighed**: hurtigere til at komme sig efter et hug, hurtigere skift mellem høj og lav blok og et større vindue til parade. En smidig ridder vinder mand mod mand på reaktion, mens en stærk ridder vinder på at ramme hårdt.
 - **Udstyr**: våbentyper med forskellig rytme (sværd, økse, morgenstjerne, spyd, tohåndssværd) og rustning (læder, ringbrynje, plade). Tungere giver mere beskyttelse, men gør dig langsommere.
 - **Magiske genstande**: sjældne fund i huler, fx ring der hæler, amulet mod gift, forbandet sværd.
 
@@ -61,14 +77,14 @@ Fire riddere med hver sin farve. De har små forskelle, men kan alle blive alt.
 
 | Ridder | Farve | Startfordel |
 |---|---|---|
-| Ravnen | Sort/rød | Ekstra skade |
-| Ulven | Grå/blå | Ekstra udholdenhed |
-| Tyren | Brun/guld | Ekstra liv |
-| Slangen | Grøn/ben | Hurtigere angreb |
+| Ravnen | Rød | Ekstra skade |
+| Ulven | Blå | Ekstra udholdenhed |
+| Tyren | Guld | Ekstra liv |
+| Slangen | Grøn | Hurtigere angreb |
 
-Manglende spillere styres af computeren, så der altid er 4 riddere på kortet.
+Manglende spillere styres af computeren, så der altid er 4 riddere på kortet. **Computer-riddere er sorte**, så man aldrig er i tvivl om, hvem der er et menneske.
 
-## 5. Monstre (eget bestiarium)
+## 5. Monstre (eget bestiarium – udkast, genbesøges senere)
 - **Gravgnavere**: hurtige, svage ådselsædere i flok. Ruinmarken.
 - **Mosetrolde**: langsomme og tunge, slår hårdt. Sortmosen.
 - **Ravnemænd**: fuglehoveder med spyd, undviger meget. Grenskov.
@@ -81,23 +97,38 @@ Manglende spillere styres af computeren, så der altid er 4 riddere på kortet.
 - **Gamepad er førsteprioritet** (Xbox/PlayStation via browserens Gamepad API). Op til 4 controllere.
 - Tastatur: 2 spillere kan dele ét tastatur (WASD-siden og pil/numpad-siden).
 - Spillere kan mikse frit, fx 3 controllere og 1 tastatur.
+- **Færre controllere end spillere er helt fint.** 4 spillere kan spille med 2 controllere og bare række dem videre. Controllere er ikke låst til en ridder: på kortet styrer enhver controller den ridder, der har tur. Ved en kamp viser skærmen "Ravnen: tryk A", og den første controller, der trykker, styrer Ravnen i den kamp.
 
 Gamepad-forslag til kamp:
 | Knap | Handling |
 |---|---|
 | Venstre stick | Bevæg |
-| X / □ | Hug (retning fra højre stick: op = højt, midt = mellem, ned = lavt) |
+| Højre stick op/midt/ned | Vælg højde: højt / mellem / lavt (gælder både hug og blok) |
+| X / □ | Hug i valgt højde |
 | Y / △ | Stik |
-| RB / R1 (hold) | Blok/parér |
-| A / ✕ | Undvig/rul |
-| B / ○ | Spark |
-| LT / L2 | Specialangreb |
+| RB / R1 (hold) | Blok i valgt højde, parér ved præcis timing |
+| B / ○ | Våbenets egen handling (spark, udfald osv.) |
+| A / ✕ | Rul (kun i let rustning) |
+
+### 6.1 Følelsen testes med hænderne
+- Alle tal for kampen (hastighed, skade, vinduer for parade, vægt, udholdenhed) samles ét sted.
+- Spillet får et **tune-panel** (skjult, åbnes med en tast), hvor værdierne kan justeres med skydere, mens man spiller. Når det føles rigtigt, gemmes tallene.
+- Kim tester efter hver ændring i kampen. Det er den eneste måde at vide, om det føles rigtigt.
 
 ## 7. Tone og stil
 - Mørkt, voldsomt og galgenhumor. Ikke mildere end originalen, gerne værre.
 - Blod laves som low-poly partikler, der bliver liggende på jorden. Afhuggede lemmer er fysiske objekter.
 - Farver: dæmpede jordtoner, kold blå nat og rød måne. Ridderne har stærke signalfarver, så de er nemme at se.
 - Lyd: syntetiseret i kode. Tunge metalslag, knas, vind og dyb, ildevarslende musik.
+
+## 7.1 Længde og genspilning
+- **Et spil varer 1-2 timer.** Et hurtigt eventyr en aften med vennerne. Ingen gem/indlæs og intet, der strækker sig over flere dage.
+- Spillet er en succes, hvis man efter første gang tænker: "Næste gang tager jeg bare den der, så..." Anden gang skal være bedre end første.
+- Det, der gør hvert spil forskelligt:
+  - Tilfældigt loot i hulerne. Man ved aldrig, hvad man finder.
+  - Huler, monstre og byernes varer fordeles tilfældigt på kortet ved start.
+  - Hård strategi: rute, timing mod Blodmånen, hvornår man angriber en anden spiller, og hvad man bruger sit guld på.
+- Spillet slutter senest efter et fast antal Blodmåner (fx 4). Hvis ingen har fået Månehjertet hjem inden da, vinder den rigeste levende ridder. Så kan aftenen ikke trække ud.
 
 ## 8. Teknik
 - **Three.js + TypeScript + Vite** som et browserspil.
@@ -111,7 +142,7 @@ Gamepad-forslag til kamp:
 Mappestruktur (planlagt):
 ```
 src/
-  core/      spil-loop, input (gamepad+tastatur), lyd, gem/indlæs
+  core/      spil-loop, input (gamepad+tastatur), lyd
   world/     kortet, regioner, felter, ture, månefaser
   combat/    arena, ridder-dukker, våben, skade, AI
   models/    low-poly modeller bygget i kode
@@ -122,8 +153,8 @@ src/
 ## 9. Milepæle
 Hver milepæl ender med noget spilbart på et link.
 
-1. **Fundament**: projekt, deploy, en ridder går rundt i en low-poly verden, gamepad + tastatur.
-2. **Kamp**: arena 1 mod 1, hug, blok, udholdenhed, kropsskade, blod og død. To spillere kan duellere.
+1. **Fundament**: projekt, deploy, en ridder går rundt i en low-poly arena, gamepad + tastatur. Bevidst lille, så vi hurtigt kommer til kampen.
+2. **Kamp-laboratoriet**: to riddere duellerer 1 mod 1 med hug, høj/lav blok, parade, udholdenhed, kropsskade, blod og død, plus tune-panelet. Denne milepæl tager den tid, den tager. Vi går ikke videre, før kampen føles rigtig i hænderne.
 3. **Kortet**: turbaseret kort for 1-4 spillere, felter, bevægelse, månefaser.
 4. **Indhold**: monstre, huler, skatte, byer, butikker og XP.
 5. **Slutspil**: Blodmåne, Den Blege Vogter, Månehjertet og sejr. AI-riddere.
