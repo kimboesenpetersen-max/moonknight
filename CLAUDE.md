@@ -19,12 +19,16 @@ Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndel
 
 ## Status
 - [x] Design v0.2 + målsætninger + stemningsprøve (docs/demo/stemning.html)
-- [ ] Milepæl 1: Fundament (næste)
-- [ ] Milepæl 2: Kamp
+- [x] Milepæl 1: Fundament (op til 4 riddere går rundt i arena, gamepad + 2x tastatur, tune-panel F2, deploy-workflow)
+- [ ] Milepæl 2: Kamp (næste)
 - [ ] Milepæl 3: Kortet
 - [ ] Milepæl 4: Indhold
 - [ ] Milepæl 5: Slutspil
 - [ ] Milepæl 6: Finish
+
+## Kode
+- `npm run check` = build + Vitest + Playwright. Alle tal i `src/data/tuning.ts` (tune-panel F2).
+- Playwright-tests bruger falske controllere (`navigator.getGamepads` mockes) og `window.__moonknight.snapshot()`.
 
 ## Arbejdsregler
 - Kampens følelse er det vigtigste i hele spillet. Alle kamptal samles ét sted og kan justeres i tune-panelet.
