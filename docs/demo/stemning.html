@@ -1,0 +1,288 @@
+<title>Moonknight stemningsprøve</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion, a game: dark, brutal, hushed
+   IDEA a still from the game itself at night under the blood moon
+   PICTURE full-screen live 3D duel, low-poly, red knight vs black AI knight
+   COLOUR fixed night palette: ink-black #0d070b, ember red #c8321e, bone #e9dcc6
+   TYPE Cinzel 700 + Inter
+   LAYOUT canvas fills screen; title quiet top-left, small hit tally bottom-left */
+:root{color-scheme:dark;--bg:#0d070b;--ink:#e9dcc6;--red:#c8321e;--dim:#a89a88}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;left:max(4vw,16px,env(safe-area-inset-left,0px));pointer-events:none;text-shadow:0 1px 3px #000}
+.top{top:calc(env(safe-area-inset-top,0px) + 20px)}
+.bot{bottom:calc(env(safe-area-inset-bottom,0px) + 18px);right:max(4vw,16px,env(safe-area-inset-right,0px))}
+h1{font:700 clamp(30px,5vw,48px)/1.05 Cinzel,serif;letter-spacing:.01em;margin:0}
+.top p{margin:6px 0 0;color:var(--dim);max-width:34em}
+.tally{display:flex;flex-wrap:wrap;gap:6px 22px;font-weight:600}
+.tally b{color:var(--red);font-variant-numeric:tabular-nums}
+.note{color:var(--dim);font-size:13px;margin-top:4px}
+#err[hidden]{display:none}
+#err{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+</style>
+
+<canvas id="c"></canvas>
+<div class="hud top">
+  <h1>Moonknight</h1>
+  <p>Brændte Marker, Blodmåne. Ravnen (rød, spiller) mod en computer-ridder (sort).</p>
+</div>
+<div class="hud bot">
+  <div class="tally"><span>Hug: <b id="nHit">0</b></span><span>Blokeret: <b id="nBlk">0</b></span></div>
+  <div class="note">Stemningsprøve, ikke spilbar. Alt er bygget i kode, ingen færdige modeller.</div>
+</div>
+<div id="err" hidden>Kunne ikke starte 3D-grafikken i denne browser.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const T = window.THREE;
+if (!T) { document.getElementById('err').hidden = false; } else {
+let seed = 7;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const canvas = document.getElementById('c');
+const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene();
+scene.background = new T.Color(0x120810);
+scene.fog = new T.FogExp2(0x1a0b12, 0.045);
+const camera = new T.PerspectiveCamera(50, 1, 0.1, 400);
+
+const mat = (c, o = {}) => new T.MeshStandardMaterial(Object.assign({ color: c, flatShading: true, roughness: 0.9, metalness: 0.05 }, o));
+
+// Lys: koldt blåt fra himlen, rødt fra månen
+scene.add(new T.HemisphereLight(0x40507f, 0x1c0e08, 0.7));
+const moonLight = new T.DirectionalLight(0xff6048, 1.3);
+moonLight.position.set(-12, 14, -10);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(1024, 1024);
+Object.assign(moonLight.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
+scene.add(moonLight);
+const rim = new T.DirectionalLight(0x6f8cff, 0.45);
+rim.position.set(10, 6, 12);
+scene.add(rim);
+
+// Månen og stjerner (uden tåge)
+const moon = new T.Mesh(new T.IcosahedronGeometry(16, 1), new T.MeshBasicMaterial({ color: 0xc8321e, fog: false }));
+moon.position.set(-70, 38, -150);
+scene.add(moon);
+const halo = new T.Mesh(new T.IcosahedronGeometry(24, 1), new T.MeshBasicMaterial({ color: 0xff4020, transparent: true, opacity: 0.12, fog: false }));
+halo.position.copy(moon.position);
+scene.add(halo);
+{
+  const p = [];
+  for (let i = 0; i < 600; i++) {
+    const a = rnd() * Math.PI * 2, e = 0.15 + rnd() * 1.2, r = 200;
+    p.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  scene.add(new T.Points(g, new T.PointsMaterial({ color: 0xd9c9b0, size: 0.7, fog: false })));
+}
+
+// Jorden: brændt mark, flad midt i arenaen
+{
+  const g = new T.PlaneGeometry(90, 90, 70, 70);
+  g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), d = Math.hypot(x, z);
+    pos.setY(i, d < 4 ? 0 : (rnd() - 0.3) * Math.min(1.4, (d - 4) * 0.12) + Math.sin(x * 0.2) * Math.cos(z * 0.15) * Math.min(2, (d - 4) * 0.1));
+  }
+  g.computeVertexNormals();
+  const ground = new T.Mesh(g, mat(0x2e1f15));
+  ground.receiveShadow = true;
+  scene.add(ground);
+}
+// Afbrændte stubbe (instanser)
+{
+  const n = 1400, m = new T.InstancedMesh(new T.ConeGeometry(0.05, 0.6, 3), mat(0x5a4320), n);
+  const o = new T.Object3D();
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2, r = 3.6 + rnd() ** 0.7 * 30;
+    o.position.set(Math.cos(a) * r, 0.2, Math.sin(a) * r);
+    o.rotation.set((rnd() - 0.5) * 0.7, rnd() * 3, (rnd() - 0.5) * 0.7);
+    o.scale.setScalar(0.6 + rnd() * 0.9);
+    o.updateMatrix();
+    m.setMatrixAt(i, o.matrix);
+  }
+  scene.add(m);
+}
+// Døde træer og sten
+const bark = mat(0x1b120d), stone = mat(0x4a4448);
+function tree(x, z, s) {
+  const t = new T.Group();
+  const trunk = new T.Mesh(new T.CylinderGeometry(0.12, 0.28, 3.4, 5), bark);
+  trunk.position.y = 1.7; t.add(trunk);
+  for (let i = 0; i < 4; i++) {
+    const b = new T.Mesh(new T.CylinderGeometry(0.03, 0.09, 1.6, 4), bark);
+    b.position.y = 2.2 + i * 0.35;
+    b.rotation.set(0, i * 1.9, 0.9 + rnd() * 0.5);
+    b.translateY(0.7);
+    t.add(b);
+  }
+  t.position.set(x, 0, z); t.scale.setScalar(s); t.rotation.y = rnd() * 6;
+  t.traverse(o => o.castShadow = true);
+  scene.add(t);
+}
+for (let i = 0; i < 16; i++) { const a = rnd() * 6.28, r = 8 + rnd() * 22; tree(Math.cos(a) * r, Math.sin(a) * r, 0.8 + rnd() * 0.8); }
+for (let i = 0; i < 26; i++) {
+  const a = rnd() * 6.28, r = 4.5 + rnd() * 20;
+  const s = new T.Mesh(new T.DodecahedronGeometry(0.3 + rnd() * 0.7, 0), stone);
+  s.position.set(Math.cos(a) * r, 0.1, Math.sin(a) * r);
+  s.scale.y = 0.6; s.rotation.set(rnd(), rnd() * 6, rnd());
+  s.castShadow = s.receiveShadow = true;
+  scene.add(s);
+}
+// Gloer der stiger op
+const embers = (() => {
+  const n = 160, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { p[i * 3] = (rnd() - 0.5) * 30; p[i * 3 + 1] = rnd() * 8; p[i * 3 + 2] = (rnd() - 0.5) * 30; }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
+  const pts = new T.Points(g, new T.PointsMaterial({ color: 0xff7a30, size: 0.07, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+  scene.add(pts); return pts;
+})();
+
+// Ridderen: en "dukke" af led, så lemmer kan animeres og senere hugges af
+function knight(tabardColor, plumeColor, armorColor) {
+  const k = new T.Group(), armor = mat(armorColor, { metalness: 0.6, roughness: 0.45 }), cloth = mat(tabardColor), dark = mat(0x0a0a0a);
+  const body = new T.Group(); body.position.y = 1.0; k.add(body);
+  const add = (parent, geo, m, x, y, z) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+  const legs = [-0.17, 0.17].map(x => { const p = new T.Group(); p.position.set(x, 1.0, 0); k.add(p); add(p, new T.BoxGeometry(0.22, 0.95, 0.26), armor, 0, -0.48, 0); add(p, new T.BoxGeometry(0.24, 0.12, 0.36), dark, 0, -0.94, 0.05); return p; });
+  add(body, new T.CylinderGeometry(0.4, 0.32, 0.85, 6), armor, 0, 0.45, 0);
+  add(body, new T.CylinderGeometry(0.42, 0.36, 0.75, 6, 1, true), cloth, 0, 0.32, 0);
+  const head = new T.Group(); head.position.y = 1.05; body.add(head);
+  add(head, new T.CylinderGeometry(0.2, 0.22, 0.38, 7), armor, 0, 0, 0);
+  add(head, new T.BoxGeometry(0.3, 0.04, 0.05), dark, 0, 0.03, 0.2);
+  add(head, new T.ConeGeometry(0.08, 0.5, 4), mat(plumeColor), 0, 0.38, -0.05).rotation.x = -0.4;
+  const arm = (x) => { const p = new T.Group(); p.position.set(x, 0.78, 0); body.add(p); add(p, new T.BoxGeometry(0.17, 0.72, 0.2), armor, 0, -0.36, 0); return p; };
+  const swordArm = arm(-0.5), shieldArm = arm(0.5);
+  const sword = new T.Group(); sword.position.y = -0.72; swordArm.add(sword);
+  add(sword, new T.BoxGeometry(0.07, 0.07, 1.25), mat(0xc9ccd2, { metalness: 0.9, roughness: 0.25 }), 0, 0, 0.7);
+  add(sword, new T.BoxGeometry(0.4, 0.06, 0.06), dark, 0, 0, 0.08);
+  const shield = add(shieldArm, new T.CylinderGeometry(0.42, 0.42, 0.06, 6), cloth, 0.08, -0.5, 0.15);
+  shield.rotation.x = Math.PI / 2;
+  k.userData = { body, head, legs, swordArm, shieldArm };
+  scene.add(k); return k;
+}
+const red = knight(0x9a1a12, 0xd8402a, 0x8d8a86);
+const black = knight(0x111111, 0x2a2a2a, 0x2a282b);
+red.position.z = -1.25; black.position.z = 1.25; black.rotation.y = Math.PI;
+
+// Blod: partikler med tyngde, der bliver liggende som pletter
+const bloodGeo = new T.TetrahedronGeometry(0.05), bloodMat = mat(0x8a0606), stainMat = mat(0x4a0303, { roughness: 0.4 });
+const drops = [], stains = [];
+function bleed(p, dir, n) {
+  for (let i = 0; i < n; i++) {
+    const m = new T.Mesh(bloodGeo, bloodMat); m.position.copy(p); scene.add(m);
+    drops.push({ m, v: new T.Vector3(dir.x * (1 + rnd() * 2) + (rnd() - 0.5) * 2, 1 + rnd() * 3, dir.z * (1 + rnd() * 2) + (rnd() - 0.5) * 2) });
+  }
+}
+const sparks = [];
+function spark(p) {
+  for (let i = 0; i < 14; i++) {
+    const m = new T.Mesh(bloodGeo, new T.MeshBasicMaterial({ color: 0xffd27a })); m.position.copy(p); m.scale.setScalar(0.6); scene.add(m);
+    sparks.push({ m, v: new T.Vector3((rnd() - 0.5) * 6, rnd() * 4, (rnd() - 0.5) * 6), life: 0.35 });
+  }
+}
+
+// Koreografi: skiftende angreb, højt eller lavt, blokeret eller ramt
+const hud = { hit: document.getElementById('nHit'), blk: document.getElementById('nBlk') };
+let nHit = 0, nBlk = 0, shake = 0;
+const LEN = 1.7;
+let ex = null;
+function newExchange() {
+  const atk = rnd() < 0.5 ? red : black;
+  ex = { t: 0, atk, def: atk === red ? black : red, high: rnd() < 0.5, hits: rnd() < 0.42, done: false };
+  ex.blockHigh = ex.hits ? !ex.high : ex.high;
+}
+newExchange();
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
+function pose(k, dt) {
+  const u = k.userData, A = ex.atk === k, D = ex.def === k, t = ex.t;
+  let arm = -1.5, armY = 0, twist = 0, lean = 0, sh = -0.6, step = 0;
+  if (A) {
+    const wind = ease(t / 0.45), strike = ease((t - 0.45) / 0.16), back = ease((t - 0.75) / 0.6);
+    const end = ex.high ? -0.9 : -0.25;
+    arm = -1.5 + (-1.4) * wind + (end + 2.9) * strike + (-1.5 - end) * back;
+    twist = 0.5 * wind - 0.9 * strike + 0.4 * back;
+    lean = (ex.high ? 0.15 : 0.35) * strike * (1 - back);
+    step = 0.35 * strike * (1 - back);
+  }
+  if (D) {
+    const up = ease((t - 0.2) / 0.2) * (1 - ease((t - 0.95) / 0.4));
+    sh = -0.6 + up * (ex.blockHigh ? -1.5 : -0.4);
+    armY = up * (ex.blockHigh ? -0.4 : -0.2);
+    if (ex.hits) { const s = ease((t - 0.6) / 0.12) * (1 - ease((t - 0.9) / 0.6)); lean = -0.35 * s; step = -0.3 * s; }
+  }
+  u.swordArm.rotation.x = arm;
+  u.shieldArm.rotation.set(sh, armY, 0);
+  u.body.rotation.set(lean, twist, 0);
+  u.head.rotation.x = -lean * 0.6;
+  const home = k === red ? -1.25 : 1.25, dir = k === red ? 1 : -1;
+  k.position.z += (home + dir * step - k.position.z) * Math.min(1, dt * 14);
+  const breathe = Math.sin(performance.now() / 500 + (k === red ? 0 : 2)) * 0.015;
+  u.body.position.y = 1.0 + breathe;
+  u.legs[0].rotation.x = -step * 0.8; u.legs[1].rotation.x = step * 0.5;
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w < 600 ? 62 : 48;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const up = new T.Vector3();
+let last = performance.now(), clock = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+  ex.t += dt / LEN * 1.7;
+  if (!ex.done && ex.t > 0.6) {
+    ex.done = true;
+    const z = ex.def.position.z, y = ex.high ? 2.0 : 1.2;
+    const p = new T.Vector3(0, y, z * 0.55), dir = new T.Vector3(0, 0, Math.sign(z));
+    if (ex.hits) { bleed(p, dir, 26); shake = 0.18; hud.hit.textContent = ++nHit; }
+    else { spark(p); shake = 0.06; hud.blk.textContent = ++nBlk; }
+  }
+  if (ex.t > 1.7) newExchange();
+  pose(red, dt); pose(black, dt);
+
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.v.y -= 12 * dt; d.m.position.addScaledVector(d.v, dt); d.m.rotation.x += dt * 9;
+    if (d.m.position.y < 0.02) {
+      scene.remove(d.m); drops.splice(i, 1);
+      const s = new T.Mesh(new T.CircleGeometry(0.05 + rnd() * 0.12, 6), stainMat);
+      s.rotation.x = -Math.PI / 2; s.position.set(d.m.position.x, 0.01 + stains.length * 0.00002, d.m.position.z);
+      s.receiveShadow = true; scene.add(s); stains.push(s);
+      if (stains.length > 500) scene.remove(stains.shift());
+    }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i]; s.life -= dt; s.v.y -= 9 * dt; s.m.position.addScaledVector(s.v, dt);
+    if (s.life <= 0) { scene.remove(s.m); sparks.splice(i, 1); }
+  }
+  const ep = embers.geometry.attributes.position;
+  for (let i = 0; i < ep.count; i++) { let y = ep.getY(i) + dt * 0.5; if (y > 8) y = 0; ep.setY(i, y); ep.setX(i, ep.getX(i) + Math.sin(clock + i) * dt * 0.1); }
+  ep.needsUpdate = true;
+
+  const a = reduce ? 0.9 : 0.9 + clock * 0.1, r = innerWidth < 600 ? 7.6 : 6.4;
+  shake *= Math.pow(0.002, dt);
+  camera.position.set(Math.cos(a) * r + (rnd() - 0.5) * shake, 2.4 + (rnd() - 0.5) * shake, Math.sin(a) * r);
+  camera.lookAt(up.set(0, 1.35, 0));
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+}
+</script>
