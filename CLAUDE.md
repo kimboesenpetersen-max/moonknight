@@ -8,8 +8,17 @@ Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndel
 - Tone: mørk og brutal. Ikke mildere end originalen.
 - Al kommunikation med Kim foregår på dansk.
 
+## Kims målsætninger (retningslinjer for alt)
+1. **Et spil man spiller med vennerne.** Ikke et solospil. Et kort eventyr, der kan spilles et par gange på en aften. En håndfuld strategier, hvor rækkefølgen og heldet med loot giver følelsen af et helt nyt eventyr hver gang. Startområdet ændrer chancer og risici. Åndelig efterfølger til Moonstone (1991) i nyt tøj, med samme fornemmelse. Ikke Baldur's Gate eller Total War.
+2. **Dystert, men sjovt.** Det skal se smooth ud og være værd at spille igen og igen. Høj kvalitet, men for alle: intuitivt, så nye spillere hurtigt kan være med sammen med erfarne venner. Ingen gatekeeping. Målet er fælles morskab.
+3. **Inspiration:** originalen og fan-remaket Moonstone AGA (Amiga). Gode nye idéer derfra må gerne tages med, men alt indhold skal være vores eget. Video om hvad originalen gjorde, og hvorfor den ramte: https://www.youtube.com/watch?v=SMYxYaaAwdQ
+4. **Kim involveres mindst muligt.** Spørg aldrig, når du er i tvivl. Tag beslutningen, fortæl hvad du gjorde, og lad Kim tage stilling bagefter. Jo længere Claude kommer alene, jo bedre.
+5. **Alt testes 3 gange, før det præsenteres.**
+6. **Storskærm og nem opstart.** Skal køre på så mange store skærme som muligt (pc på tv, Steam Deck og lignende). Ét klik: åbn linket, tryk fuld skærm, sæt controllere i, spil. Ingen installation og ingen login.
+7. **Individuelle eventyr med samme ånd som D&D.** Man skal kunne vende sin skæbne efter hver kamp. Hver kamp er et gamble. Byg så meget som muligt, før Kim skal godkende.
+
 ## Status
-- [x] Design v0.1 skrevet
+- [x] Design v0.2 + målsætninger + stemningsprøve (docs/demo/stemning.html)
 - [ ] Milepæl 1: Fundament (næste)
 - [ ] Milepæl 2: Kamp
 - [ ] Milepæl 3: Kortet
