@@ -71,9 +71,18 @@ test('menuen: træd ind, vælg Eventyr, og gå frit rundt', async ({ page }) => 
   expect(a.left).toBeLessThan(a.budget);
   expect(a.heroes[1].x).toBeGreaterThan(0); // Ulven stod stille
 
-  // Knappen slår lejr: turen går videre til Ulven.
+  // Knappen gør holdt: en menu; vælg "Slå lejr", og turen går videre til Ulven.
+  await page.keyboard.press('ShiftLeft');
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(page.locator('#panel')).toContainText('Slå lejr');
+  await page.keyboard.press('KeyS');
+  await frames(page, 2);
+  await page.keyboard.press('KeyS');
+  await frames(page, 2);
+  await expect(page.locator('#panel button.active')).toContainText('Slå lejr');
   await page.keyboard.press('ShiftLeft');
   await expect.poll(async () => (await snap(page)).adventure!.turn).toBe(1);
+  await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('#mapbar')).toContainText('Ulvens tur');
   await expect(page.locator('#log')).toContainText('lejr');
 });
@@ -102,17 +111,24 @@ test('en hule: gå ind, kæmp med ridderens liv, sejr giver guld, og hulen er to
   await expect.poll(async () => (await snap(page)).mode, { timeout: 15_000 }).toBe('fight');
   await page.keyboard.up('KeyD');
   let s = await snap(page);
-  expect(s.fighters).toHaveLength(2);
+  expect(s.fighters.length).toBeGreaterThanOrEqual(2);
   expect(s.fighters[0].hp).toBe(60); // livet følger med fra kortet
-  expect(s.fighters[1].ai).toBe(true);
-  await page.evaluate(() => { const f = window.__moonknight!.game.match.combatants[1].fighter; f.hp = 0; f.state = 'dead'; });
+  expect(s.fighters.slice(1).every((f) => f.ai)).toBe(true);
+  const foes = s.fighters.length - 1;
+  await page.evaluate(() => { for (const c of window.__moonknight!.game.match.combatants.slice(1)) { c.fighter.hp = 0; c.fighter.state = 'dead'; } });
   await expect.poll(async () => (await snap(page)).mode, { timeout: 20_000 }).toBe('map');
+  // Skattekisten
+  await expect(page.locator('#panel')).toContainText('Skattekisten');
+  await page.screenshot({ path: 'test-results/kiste.png' });
+  await page.keyboard.press('ShiftLeft');
+  await expect(page.locator('#panel')).toBeHidden();
   s = await snap(page);
   const hero = s.adventure!.heroes[0];
   expect(hero.gold).toBeGreaterThan(10);
   expect(hero.hp).toBe(60);
-  expect(hero.kills).toBe(1);
-  expect(s.adventure!.log.join(' ')).toContain('fældede');
+  expect(hero.kills).toBe(foes);
+  expect(hero.xp).toBeGreaterThan(0);
+  expect(s.adventure!.log.join(' ')).toContain('kisten');
   const looted = await page.evaluate(() => window.__moonknight!.game.adventure!.map.places.filter((p) => p.looted).length);
   expect(looted).toBe(1);
 });
@@ -157,4 +173,66 @@ test('man kan ikke træde ind midt i et eventyr', async ({ page }) => {
   await page.keyboard.press('Enter');
   await frames(page, 3);
   expect((await snap(page)).adventure!.heroes).toHaveLength(1);
+});
+
+test('byen: køb et sværd hos smeden, og forlad byen', async ({ page }) => {
+  test.setTimeout(60_000);
+  await startAdventure(page);
+  await page.evaluate(() => { window.__moonknight!.game.adventure!.heroes[0].gold = 100; });
+  await besidePlace(page, 'town');
+  await page.keyboard.down('KeyD');
+  await expect.poll(async () => (await snap(page)).panel?.kind, { timeout: 15_000 }).toBe('town');
+  await page.keyboard.up('KeyD');
+  await expect(page.locator('#panel')).toContainText('Smeden');
+  await page.screenshot({ path: 'test-results/by.png' });
+  // Klik på sværdet (musen virker også).
+  await page.locator('#panel button', { hasText: 'Smedet stålklinge' }).click();
+  await expect.poll(async () => (await snap(page)).adventure!.heroes[0].gold).toBe(55);
+  await expect(page.locator('#panel .note')).toContainText('Smeden');
+  // Forlad byen med controlleren: op fra toppen ruller rundt til sidste punkt.
+  for (let i = 0; i < 20 && !(await page.locator('#panel button.active').textContent())?.includes('Forlad'); i++) {
+    await page.keyboard.press('KeyW');
+    await frames(page, 2);
+  }
+  await expect(page.locator('#panel button.active')).toContainText('Forlad');
+  await page.keyboard.press('ShiftLeft');
+  await expect(page.locator('#panel')).toBeHidden();
+  expect((await snap(page)).adventure!.round).toBe(2); // alene: næste tur er en ny runde
+});
+
+test('Blodmånen: Den Blege Vogter, Månehjertet og sejren', async ({ page }) => {
+  test.setTimeout(90_000);
+  await startAdventure(page);
+  await page.evaluate(() => {
+    const adv = window.__moonknight!.game.adventure!;
+    adv.round = 4; // Blodmåne
+    adv.turn = 0;
+  });
+  expect((await snap(page)).adventure!.moon).toBe(3);
+  await besidePlace(page, 'altar');
+  await page.keyboard.down('KeyD');
+  await expect.poll(async () => (await snap(page)).mode, { timeout: 15_000 }).toBe('fight');
+  await page.keyboard.up('KeyD');
+  let s = await snap(page);
+  expect(s.fighters[1].name).toBe('Den Blege Vogter');
+  await frames(page, 40);
+  await page.screenshot({ path: 'test-results/vogter.png' });
+  await page.evaluate(() => { const f = window.__moonknight!.game.match.combatants[1].fighter; f.hp = 0; f.state = 'dead'; });
+  await expect.poll(async () => (await snap(page)).mode, { timeout: 20_000 }).toBe('map');
+  s = await snap(page);
+  expect(s.adventure!.heroes[0].heart).toBe(true);
+  // Bær det hjem.
+  await page.evaluate(() => {
+    const adv = window.__moonknight!.game.adventure!;
+    const c = adv.map.places.find((p) => p.kind === 'castle' && p.owner === 0)!;
+    adv.turn = 0; adv.phase = 'walk'; adv.left = adv.budget; adv.inside = null;
+    adv.heroes[0].x = c.x + 2; adv.heroes[0].y = c.y;
+  });
+  await page.keyboard.down('KeyA');
+  await expect.poll(async () => (await snap(page)).panel?.kind, { timeout: 15_000 }).toBe('won');
+  await page.keyboard.up('KeyA');
+  await expect(page.locator('#panel')).toContainText('Ravnen er konge');
+  await page.screenshot({ path: 'test-results/sejr.png' });
+  await page.keyboard.press('ShiftLeft');
+  await expect.poll(async () => (await snap(page)).adventure!.round).toBe(1); // nyt eventyr
 });

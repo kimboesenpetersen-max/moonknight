@@ -108,6 +108,7 @@ const defs = [
   { key: 'aiParrySkill', label: 'Parerer (andel af blokke)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
   { key: 'aiDodge', label: 'Undviger i stedet for blok (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
   { key: 'aiKnife', label: 'Kaster kniv pr. sekund (på afstand)', group: 'Computer-ridder', min: 0, max: 3, step: 0.05, value: 0.35 },
+  { key: 'aiPackSecond', label: 'Flok: nr. 2 angriber (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.05, value: 0.3 },
   { key: 'aiAggression', label: 'Angreb pr. sekund', group: 'Computer-ridder', min: 0, max: 4, step: 0.05, value: 0.9 },
 
   // Styring, krop og kamera
@@ -134,7 +135,7 @@ export const DEFAULT_TUNING: Readonly<Tuning> = Object.fromEntries(defs.map((d) 
 /** Den levende værdi-tabel, som spillet læser hver frame. */
 export const tuning: Tuning = { ...DEFAULT_TUNING };
 
-const STORAGE_KEY = 'moonknight.tuning.v4';
+const STORAGE_KEY = 'moonknight.tuning.v5';
 
 function clamp(v: number, d: TuneDef) {
   return Math.min(d.max, Math.max(d.min, v));

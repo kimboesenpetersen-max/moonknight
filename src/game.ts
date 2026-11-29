@@ -6,13 +6,18 @@ import { makeRng } from './core/rng';
 import { Roster } from './core/roster';
 import type { CombatEvent, FState, Fighter, Part } from './combat/fighter';
 import { AI_SLOT, Match, type Combatant, type DuelSide } from './combat/match';
-import { AI_KNIGHT, KNIGHTS } from './data/knights';
+import { KNIGHTS } from './data/knights';
+import { scaledMonster } from './data/monsters';
+import { RELICS } from './data/items';
+import type { ThemeName } from './render/stage';
 import { MapView } from './render/map2d';
 import { Adventure } from './world/adventure';
+import { regionAt } from './world/mapgen';
 import { tuning } from './data/tuning';
 import { Effects, Trail } from './render/effects2d';
-import { dampPose, drawKnife, drawKnight, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
+import { dampPose, drawKnife, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
 import { Stage } from './render/stage';
+import { adjustPose, drawFigure } from './render/monsters2d';
 import { Floaters, type WorldPos } from './ui/floaters';
 
 interface View {
@@ -25,6 +30,18 @@ interface View {
   lastState: FState;
   flash: number;
 }
+
+/** En menu oven på kortet (by, skattekiste, lejr, sejr). Styres med op/ned og knappen. */
+export interface Panel {
+  kind: 'town' | 'loot' | 'camp' | 'won';
+  title: string;
+  text: string;
+  options: { id: string; group: string; label: string; price: string; enabled: boolean }[];
+  index: number;
+}
+
+/** Kampplads efter region. */
+const REGION_THEME: Record<string, ThemeName> = { grenskov: 'forest', sortmose: 'swamp', knogle: 'bones', ruin: 'ruin', braendte: 'field', dal: 'dal' };
 
 export interface GameEvents {
   onChange?(): void;
@@ -67,6 +84,10 @@ export class Game {
   private lastLeft = -1;
   private navPrev = new Map<DeviceId, number>();
   private quitAsked = 0;
+  /** Menuen oven på kortet, hvis nogen. */
+  panel: Panel | null = null;
+  private campOpen = false;
+  private panelKey = '';
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
     this.stage = new Stage(canvas);
@@ -136,6 +157,8 @@ export class Game {
     if (!slots.length) return;
     this.adventure = new Adventure(slots, tuning.hpMax, Math.random, seed, tuning.moveRange);
     this.adventure.ambushRate = tuning.ambushRate;
+    this.panel = null;
+    this.campOpen = false;
     this.match.reset();
     this.fightIntro = 0;
     this.mode = 'map';
@@ -158,6 +181,8 @@ export class Game {
   toTitle(): void {
     this.mode = 'title';
     this.adventure = null;
+    this.panel = null;
+    this.campOpen = false;
     this.match.reset();
     this.views.clear();
     this.fx.clear(0);
@@ -220,7 +245,9 @@ export class Game {
   /** Kortet: den ridder, der har tur, går frit; enhver controller kan styre ham. */
   private tickMap(dt: number, state: Map<DeviceId, Controls>): void {
     const adv = this.adventure!;
-    if (adv.phase === 'walk') {
+    this.syncPanel();
+    if (this.panel) this.tickPanel(state);
+    else if (adv.phase === 'walk') {
       // Brug den kraftigste retning fra alle enheder (den, der har tur, sidder med en af dem).
       let mx = 0, my = 0, best = 0, camp = false;
       for (const c of state.values()) {
@@ -233,34 +260,141 @@ export class Game {
         adv.walk(mx, my, dt, tuning.walkMapSpeed);
         this.stepTimer += dt * Math.min(1, best);
         if (this.stepTimer > 0.32) { this.stepTimer = 0; this.sound.step(0.35, 0); }
-      } else if (camp) adv.camp();
+      } else if (camp) {
+        this.campOpen = true;
+        this.sound.join();
+        for (const c of state.values()) this.navPrev.set(this.deviceOf(c, state), 0);
+      }
       if ((adv.phase as string) === 'fight') {
         this.fightIntro = 1.8;
         this.sound.join();
       }
+      if ((adv.phase as string) === 'won') this.sound.victory();
       if (adv.turn !== before.turn || adv.round !== before.round || adv.log.length !== before.log) this.events.onChange?.();
       else if (best > 0.2 && Math.floor(adv.left * 2) !== this.lastLeft) { this.lastLeft = Math.floor(adv.left * 2); this.events.onChange?.(); }
     } else if (adv.phase === 'fight' && this.fightIntro > 0) {
       this.fightIntro -= dt;
       if (this.fightIntro <= 0) this.beginMapFight();
     }
+    this.syncPanel();
     this.time += dt;
     this.mapView.layout(adv.map, this.stage.w, this.stage.h, 70, 150);
     this.mapView.draw(adv, this.stage.dpr, this.time, dt);
   }
 
-  /** Start kampen fra kortet med ridderens nuværende liv. */
+  private deviceOf(c: Controls, state: Map<DeviceId, Controls>): DeviceId {
+    for (const [id, x] of state) if (x === c) return id;
+    return 'kb-left';
+  }
+
+  /** Byg menuen ud fra eventyrets tilstand (by, kiste, lejr eller sejr). */
+  private syncPanel(): void {
+    const adv = this.adventure!;
+    const h = adv.current;
+    let p: Omit<Panel, 'index'> | null = null;
+    if (adv.phase === 'town' && adv.town !== null) {
+      const town = adv.place(adv.town);
+      p = { kind: 'town', title: town.name, text: adv.townNote, options: adv.townOptions() };
+    } else if (adv.phase === 'loot' && adv.loot) {
+      const l = adv.loot;
+      const lines = [`${l.gold} guld`];
+      if (l.potions) lines.push('en helende eliksir');
+      if (l.knives) lines.push(l.knives > 1 ? `${l.knives} kastknive` : 'en kastekniv');
+      if (l.relic) lines.push(`${RELICS[l.relic].name}: ${RELICS[l.relic].what}`);
+      p = { kind: 'loot', title: 'Skattekisten', text: `${h.name} bryder låget op. I kisten ligger: ${lines.join(' · ')}. Og ${l.xp} erfaring fra kampen.`, options: [{ id: 'take', group: '', label: 'Tag det hele', price: '', enabled: true }] };
+    } else if (adv.phase === 'won' && adv.winner !== null) {
+      const w = adv.hero(adv.winner);
+      p = { kind: 'won', title: `${w.name} er konge`, text: `Månehjertet hviler i ${w.name}s borg. Riget bøjer sig. Efter ${adv.round} runder, ${w.kills} fældede fjender og ${w.deaths} dødsfald.`, options: [{ id: 'again', group: '', label: 'Nyt eventyr', price: '', enabled: true }, { id: 'title', group: '', label: 'Til titlen', price: '', enabled: true }] };
+    } else if (this.campOpen && adv.phase === 'walk') {
+      p = {
+        kind: 'camp', title: `${h.name} gør holdt`, text: `Liv ${Math.round(h.hp)}/${Math.round(h.maxHp)} · Eliksirer ${h.potions} · Knive ${h.knives}${h.heart ? ' · BÆRER MÅNEHJERTET' : ''}`,
+        options: [
+          { id: 'go', group: '', label: 'Rejs videre', price: '', enabled: true },
+          { id: 'potion', group: '', label: `Drik en eliksir (+50 % liv)`, price: `${h.potions} tilbage`, enabled: h.potions > 0 && h.hp < h.maxHp },
+          { id: 'camp', group: '', label: adv.left > adv.budgetOf(h) * 0.7 ? 'Slå lejr og hvil (+15 % liv, turen slutter)' : 'Slå lejr for natten (turen slutter)', price: '', enabled: true },
+        ],
+      };
+    } else this.campOpen = false;
+    const key = p ? `${p.kind}|${p.title}|${p.text}|${p.options.map((o) => o.label + o.enabled).join()}` : '';
+    if (key === this.panelKey) return;
+    const keepIndex = this.panel && p && this.panel.kind === p.kind ? this.panel.index : -1;
+    this.panelKey = key;
+    if (!p) this.panel = null;
+    else {
+      let index = keepIndex >= 0 ? Math.min(keepIndex, p.options.length - 1) : p.options.findIndex((o) => o.enabled);
+      if (index < 0) index = p.options.length - 1;
+      this.panel = { ...p, index };
+    }
+    this.events.onChange?.();
+  }
+
+  /** Op/ned vælger, knappen gør det. Alle controllere kan styre (man sidder sammen). */
+  private tickPanel(state: Map<DeviceId, Controls>): void {
+    const panel = this.panel!;
+    for (const [id, c] of state) {
+      const dirY = c.moveY > 0.5 ? 1 : c.moveY < -0.5 ? -1 : 0;
+      const prev = this.navPrev.get(id) ?? 0;
+      if (dirY !== prev && dirY !== 0) {
+        panel.index = (panel.index - dirY + panel.options.length) % panel.options.length;
+        this.sound.step(0.25, 0);
+        this.events.onChange?.();
+      }
+      this.navPrev.set(id, dirY);
+      if (c.pressed.attack || c.pressed.join) {
+        this.panelChoose(panel.index);
+        return;
+      }
+    }
+  }
+
+  /** Vælg et punkt i menuen (også med musen). */
+  panelChoose(index: number): void {
+    const panel = this.panel, adv = this.adventure;
+    if (!panel || !adv) return;
+    const opt = panel.options[index];
+    if (!opt) return;
+    panel.index = index;
+    if (!opt.enabled) { this.sound.deny(0); this.events.onChange?.(); return; }
+    switch (panel.kind) {
+      case 'town':
+        if (adv.townAction(opt.id)) this.sound.clang(0);
+        break;
+      case 'loot':
+        adv.closeLoot();
+        this.sound.join();
+        break;
+      case 'camp':
+        this.campOpen = false;
+        if (opt.id === 'potion') { adv.drinkPotion(); this.sound.join(); }
+        else if (opt.id === 'camp') adv.camp();
+        break;
+      case 'won':
+        if (opt.id === 'again') this.startAdventure();
+        else this.toTitle();
+        return;
+    }
+    this.syncPanel();
+    this.events.onChange?.();
+  }
+
+  /** Start kampen fra kortet med ridderens nuværende liv, udstyr og knive. */
   private beginMapFight(): void {
     const adv = this.adventure!;
     const f = adv.fight!;
-    const hero = adv.hero(f.hero);
-    const sides: DuelSide[] = [{ def: KNIGHTS[hero.slot], slot: hero.slot, device: this.roster.slots[hero.slot] ?? null, hp: hero.hp }];
-    if (f.foe.kind === 'hero') {
-      const other = adv.hero(f.foe.slot);
-      sides.push({ def: KNIGHTS[other.slot], slot: other.slot, device: this.roster.slots[other.slot] ?? null, hp: other.hp });
-    } else {
-      sides.push({ def: { ...AI_KNIGHT, name: f.foe.name, mods: f.foe.mods }, slot: AI_SLOT, device: null });
+    const heroSide = (slot: number): DuelSide => {
+      const h = adv.hero(slot);
+      return { def: { ...KNIGHTS[slot], mods: adv.modsOf(h) }, slot, device: this.roster.slots[slot] ?? null, hp: h.hp, knives: h.knives };
+    };
+    const sides: DuelSide[] = [heroSide(f.hero)];
+    if (f.foe.kind === 'hero') sides.push({ ...heroSide(f.foe.slot), team: 1 });
+    else {
+      const def = scaledMonster(f.foe.monster, f.foe.danger);
+      for (let i = 0; i < f.foe.count; i++) sides.push({ def, slot: AI_SLOT, device: null, team: 1 });
     }
+    // Kamppladsen: hule, alter eller regionens landskab.
+    const place = f.place !== null ? adv.place(f.place) : null;
+    const theme: ThemeName = place?.kind === 'cave' ? 'cave' : place?.kind === 'altar' ? 'altar' : REGION_THEME[regionAt(adv.map, f.x, f.y).id] ?? 'field';
+    this.stage.setTheme(theme, Math.floor(f.x * 131 + f.y * 17), adv.bloodMoon);
     this.match.startDuel(sides);
     this.mode = 'fight';
     this.events.onChange?.();
@@ -270,11 +404,14 @@ export class Game {
     const adv = this.adventure!;
     const w = this.match.winner;
     const winner = w && w.slot !== AI_SLOT ? w.slot : null;
-    adv.fightResult(winner, w ? w.fighter.hp : 0);
+    const knives: Record<number, number> = {};
+    for (const c of this.match.combatants) if (c.slot !== AI_SLOT) knives[c.slot] = c.fighter.knives;
+    adv.fightResult(winner, w ? w.fighter.hp : 0, knives);
     this.match.reset();
     this.views.clear();
     this.fx.clear(0);
     this.floaters.clear();
+    this.stage.setTheme('field');
     this.mode = 'map';
     this.events.onChange?.();
   }
@@ -332,13 +469,18 @@ export class Game {
   }
 
   /** Et punkt på ridderens krop i verden. */
+  private scaleOf(f: Fighter): number {
+    return this.match.combatants.find((c) => c.fighter === f)?.def.scale ?? 1;
+  }
+
   private worldOf(f: Fighter, p: { x: number; y: number }): WorldPos {
-    return { x: f.body.x + p.x * f.body.dir, y: p.y, z: f.body.z };
+    const k = this.scaleOf(f);
+    return { x: f.body.x + p.x * f.body.dir * k, y: p.y * k, z: f.body.z };
   }
 
   private hitPoint(target: Fighter, attacker: Fighter | undefined, part: Part): WorldPos {
     const dx = attacker ? Math.sign(attacker.body.x - target.body.x) : 0;
-    return { x: target.body.x + dx * 0.22, y: PART_Y[part], z: target.body.z + 0.01 };
+    return { x: target.body.x + dx * 0.22, y: PART_Y[part] * this.scaleOf(target), z: target.body.z + 0.01 };
   }
 
   private addShake(a: number): void {
@@ -514,9 +656,12 @@ export class Game {
       lost: f.lost,
       time: this.time + f.id * 1.7,
     };
-    dampPose(v.joints, targetPose(pose), poseRate(pose), dt);
+    const target = targetPose(pose);
+    adjustPose(v.c.def.body, target);
+    dampPose(v.joints, target, poseRate(pose), dt);
     // Begge hænder på tohåndssværdet, undtagen når han vakler, ligger ned eller mangler en arm.
-    const grip = !f.lost.swordArm && !f.lost.offArm && !['stagger', 'down', 'dead', 'hitstun'].includes(f.state) && f.attack?.kind !== 'knife';
+    const twoHanded = !v.c.def.body || v.c.def.body === 'knight' || v.c.def.body === 'faldne' || v.c.def.body === 'vogter';
+    const grip = twoHanded && !f.lost.swordArm && !f.lost.offArm && !['stagger', 'down', 'dead', 'hitstun'].includes(f.state) && f.attack?.kind !== 'knife';
     v.rig = solve(v.joints, grip);
     const active = !f.lost.swordArm && (f.state === 'strike' || (f.state === 'windup' && f.stateDur > 0 && f.stateTime / f.stateDur > 0.85));
     const tip = this.worldOf(f, v.rig.tip);
@@ -592,7 +737,9 @@ export class Game {
             ctx.globalAlpha = 1;
           }
           st.enter(f.body.x, f.body.z, f.body.dir);
-          drawKnight(ctx, v.rig, palette(v.c.def, v.flash), f.lost, LINE);
+          const sc = v.c.def.scale ?? 1;
+          ctx.scale(sc, sc);
+          drawFigure(ctx, v.c.def.body, v.rig, palette(v.c.def, v.flash), f.lost, LINE / sc * 1.15, this.time);
           v.trail.draw(st, f.body.z, '#ffe6c8');
         },
       });
@@ -660,7 +807,11 @@ export class Game {
         heroes: adv.heroes.map((h) => ({ ...h })),
         log: [...adv.log],
         fight: adv.fight ? { ...adv.fight } : null,
+        town: adv.town,
+        winner: adv.winner,
+        heartTaken: adv.heartTaken,
       } : null,
+      panel: this.panel ? { kind: this.panel.kind, title: this.panel.title, index: this.panel.index, options: this.panel.options.map((o) => ({ id: o.id, enabled: o.enabled })) } : null,
       phase: m.phase,
       round: m.round,
       wins: [...m.wins],

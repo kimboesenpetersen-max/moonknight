@@ -25,6 +25,10 @@ export interface DuelSide {
   slot: number;
   device: DeviceId | null;
   hp?: number;
+  /** 0 = ridderne, 1 = monstrene. Standard: første side 0, resten 1. */
+  team?: number;
+  /** Kastevåben med i kampen (ellers standard). */
+  knives?: number;
 }
 
 export interface Combatant {
@@ -92,10 +96,19 @@ export class Match {
     this.roundStarted = true;
     this.knives = [];
     this.queue = [];
+    // Ridderne til venstre, monstrene til højre; flere på samme side spredes i dybden.
+    const count = [0, 0];
     this.combatants = sides.map((p, i) => {
-      const f = makeFighter(this.round * 10 + i + 1, p.def.name, p.def.mods, i === 0 ? -START_GAP : START_GAP, 0, i === 0 ? 1 : -1, this.t);
+      const team = p.team ?? (i === 0 ? 0 : 1);
+      const k = count[team]++;
+      const x = (team === 0 ? -START_GAP : START_GAP) + (team === 0 ? -1 : 1) * k * 0.9;
+      const z = k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 1.1;
+      const f = makeFighter(this.round * 10 + i + 1, p.def.name, p.def.mods, x, z, team === 0 ? 1 : -1, this.t);
+      f.team = team;
       if (p.hp !== undefined) f.hp = Math.max(1, Math.min(f.maxHp, p.hp));
-      return { fighter: f, def: p.def, slot: p.slot, device: p.device, brain: p.device ? null : makeBrain(this.rnd) };
+      if (p.knives !== undefined) f.knives = p.knives;
+      else if (p.def.body && p.def.body !== 'knight' && p.def.body !== 'faldne') f.knives = 0; // uhyrer kaster ikke
+      return { fighter: f, def: p.def, slot: p.slot, device: p.device, brain: p.device ? null : makeBrain(this.rnd, p.def.ai) };
     });
   }
 
@@ -189,7 +202,7 @@ export class Match {
       const h = Math.min(SUB_DT, left);
       left -= h;
       for (const f of fs) {
-        f.body.radius = this.t.knightRadius;
+        f.body.radius = this.t.knightRadius * (f.mods.size ?? 1);
         updateFighter(f, h, this.t, events);
         moveFighter(f, aiTarget(f, fs.filter((g) => g.state !== 'dead')), this.t, h);
       }
@@ -220,7 +233,8 @@ export class Match {
       k.spin += h * 25;
       for (const c of this.combatants) {
         const g = c.fighter;
-        if (g.id === k.owner || g.state === 'dead') continue;
+        const ownerTeam = this.byId(k.owner)?.fighter.team;
+        if (g.id === k.owner || g.state === 'dead' || g.team === ownerTeam) continue;
         if (Math.abs(g.body.z - k.z) > this.t.depthReach) continue;
         const lo = Math.min(x0, k.x) - g.body.radius * 0.5, hi = Math.max(x0, k.x) + g.body.radius * 0.5;
         if (g.body.x < lo || g.body.x > hi) continue;
@@ -236,10 +250,13 @@ export class Match {
     const fs = this.fighters;
     if (this.phase === 'fight') {
       const standing = fs.filter(isStanding);
-      if (fs.length >= 2 && standing.length <= 1) {
+      const teams = new Set(standing.map((f) => f.team));
+      if (fs.length >= 2 && teams.size <= 1) {
         this.phase = 'finish';
         this.phaseTime = 0;
-        this.winner = standing.length ? this.combatants.find((c) => c.fighter === standing[0]) ?? null : null;
+        // Vinderen: den første stående på det sidste hold (ridderne før monstre).
+        const w = [...standing].sort((a, b) => a.team - b.team)[0];
+        this.winner = w ? this.combatants.find((c) => c.fighter === w) ?? null : null;
         if (this.winner && this.mode === 'lab') this.wins[this.winner.slot]++;
         this.champion = this.winner && this.winner.slot !== AI_SLOT ? this.winner.slot : null;
         // Taberen (et menneske) stilles bagerst i køen.

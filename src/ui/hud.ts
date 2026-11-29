@@ -3,7 +3,8 @@ import type { Game } from '../game';
 import { HELP } from '../data/controls';
 import { deviceLabel, type DeviceId } from '../core/input';
 import { AI_KNIGHT, KNIGHTS, type KnightDef } from '../data/knights';
-import { MOON_NAMES } from '../world/adventure';
+import { MOON_NAMES, type Hero } from '../world/adventure';
+import { ARMORS, RELICS, SWORDS } from '../data/items';
 import { regionAt, terrainAt, TERRAIN_NAME } from '../world/mapgen';
 
 
@@ -43,6 +44,7 @@ export class Hud {
   private menuButtons = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
   private mapbar = document.getElementById('mapbar')!;
   private log = document.getElementById('log')!;
+  private panelEl = document.getElementById('panel')!;
   private cards: CardRefs[] = [];
   private bannerKey = '';
 
@@ -93,6 +95,7 @@ export class Hud {
     document.body.classList.toggle('playing', mode !== 'title');
     document.body.classList.toggle('on-map', mode === 'map');
     this.updateMapbar();
+    this.updatePanel();
     const m = this.game.match;
     this.cards[AI_SLOT].root.hidden = !m.hasAi;
     this.cardsEl.classList.toggle('five', m.hasAi);
@@ -115,7 +118,7 @@ export class Hud {
         const queued = this.game.mode === 'lab' && !inRound;
         c.device.textContent = deviceLabel(device) + (queued ? ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}` : '');
         c.help.innerHTML = this.game.mode === 'map'
-          ? `<b>${h.move}</b> gå · <b>${h.fire}</b> slå lejr (alle kan styre den, der har tur)`
+          ? `<b>${h.move}</b> gå · <b>${h.fire}</b> gør holdt (alle kan styre den, der har tur)`
           : `<b>${h.move}</b> går · <b>${h.fire}</b> sving · + retning: ↑ hug · ↘ udfald · ↗ stik · ↙ blok · ↓ undvig · ↖ kniv · ← bagud`;
       }
     });
@@ -132,7 +135,7 @@ export class Hud {
         // På kortet: liv og guld.
         const card = this.cards[slot];
         const turn = adv!.current.slot === slot;
-        const key = `map|${hero.hp.toFixed(0)}|${hero.gold}|${hero.kills}|${hero.deaths}|${turn}`;
+        const key = `map|${hero.hp.toFixed(0)}|${hero.maxHp.toFixed(0)}|${hero.gold}|${hero.xp}|${hero.potions}|${hero.knives}|${hero.heart}|${hero.kills}|${hero.deaths}|${turn}`;
         if (card.key === key) continue;
         card.key = key;
         card.root.classList.toggle('turn', turn);
@@ -140,7 +143,7 @@ export class Hud {
         card.wins.textContent = hero.kills ? `${hero.kills} ✦` : '';
         card.hp.style.width = `${(hero.hp / hero.maxHp) * 100}%`;
         card.st.style.width = '0%';
-        card.status.textContent = `Guld: ${hero.gold}${hero.deaths ? ` · død ${hero.deaths}×` : ''}${turn ? ' · HAR TUR' : ''}`;
+        card.status.textContent = `${hero.heart ? '❤ MÅNEHJERTET · ' : ''}${hero.gold} guld · ${hero.xp} erf · ⚗${hero.potions} · 🗡${hero.knives}${turn ? ' · HAR TUR' : ''}`;
         continue;
       }
       if (!m.inRound(slot)) {
@@ -213,6 +216,42 @@ export class Hud {
     }
   }
 
+  /** Menuen oven på kortet (by, kiste, lejr, sejr). */
+  private updatePanel(): void {
+    const p = this.game.panel, adv = this.game.adventure;
+    this.panelEl.hidden = !p || this.game.mode !== 'map';
+    if (!p || !adv) return;
+    const h: Hero = p.kind === 'won' && adv.winner !== null ? adv.hero(adv.winner) : adv.current;
+    this.panelEl.className = p.kind;
+    this.panelEl.style.setProperty('--c', KNIGHTS[h.slot].css);
+    this.panelEl.innerHTML = '';
+    this.panelEl.append(el('h2', undefined, p.title));
+    const who = el('div', 'who');
+    who.innerHTML = `<b style="color:${KNIGHTS[h.slot].css}">${h.name}</b> · ${h.gold} guld · ${h.xp} erfaring · liv ${Math.round(h.hp)}/${Math.round(h.maxHp)}`;
+    this.panelEl.append(who);
+    if (p.kind === 'town') {
+      const st = el('div', 'stats');
+      const g = h.gear;
+      st.innerHTML = `<span><b>${SWORDS[g.sword].name}</b></span><span><b>${ARMORS[g.armor].name}</b></span>` +
+        `<span>Styrke <b>${g.stats.styrke}</b> · Udholdenhed <b>${g.stats.udholdenhed}</b> · Liv <b>${g.stats.liv}</b> · Smidighed <b>${g.stats.smidighed}</b></span>` +
+        (g.relics.length ? `<span>${g.relics.map((r) => RELICS[r].name).join(', ')}</span>` : '');
+      this.panelEl.append(st);
+    }
+    if (p.text) this.panelEl.append(el('p', 'note', p.text));
+    let group = '';
+    p.options.forEach((o, i) => {
+      if (o.group && o.group !== group) this.panelEl.append(el('div', 'grp', o.group));
+      group = o.group;
+      const b = el('button', `${o.enabled ? '' : 'off'} ${i === p.index ? 'active' : ''}`);
+      b.type = 'button';
+      b.append(el('span', undefined, o.label), el('span', undefined, o.price));
+      b.addEventListener('click', () => { this.game.panelChoose(i); b.blur(); });
+      this.panelEl.append(b);
+    });
+    this.panelEl.append(el('div', 'keys', 'Op/ned vælger · knappen (A · Mellemrum · Enter · Shift) bekræfter'));
+    this.panelEl.querySelector('button.active')?.scrollIntoView({ block: 'nearest' });
+  }
+
   private updateMapbar(): void {
     const adv = this.game.adventure;
     if (!adv) return;
@@ -222,8 +261,8 @@ export class Hud {
     const r = regionAt(adv.map, h.x, h.y);
     const where = `${r.name} ${'☠'.repeat(r.danger)} · ${TERRAIN_NAME[terrainAt(adv.map, h.x, h.y)]}`;
     if (adv.phase === 'walk') {
-      const pct = Math.max(0, adv.left / adv.budget), n = Math.round(pct * 10);
-      hint = `Rejse ${'▰'.repeat(n)}${'▱'.repeat(10 - n)} · Gå med stick/taster · knappen = slå lejr · ${where}`;
+      const pct = Math.max(0, adv.left / adv.budgetOf(h)), n = Math.round(pct * 10);
+      hint = `Rejse ${'▰'.repeat(n)}${'▱'.repeat(10 - n)} · Gå med stick/taster · knappen = gør holdt · ${where}`;
     } else if (adv.phase === 'fight' && adv.fight) {
       const foe = adv.fight.foe.kind === 'hero' ? KNIGHTS[adv.fight.foe.slot].name : adv.fight.foe.name;
       hint = `${h.name} møder ${foe}!`;

@@ -24,13 +24,14 @@ Lokal multiplayer (1-4 spillere, gamepad først) 2D-browserspil (kampe fra siden
 - [x] Milepæl 1: Fundament (op til 4 riddere går rundt i arena, gamepad + 2x tastatur, tune-panel F2, deploy-workflow)
 - [x] Milepæl 2: Kamp-laboratoriet, nu i 2D (hug/stik i 3 højder, blok, parade+modstød, udholdenhed, lemmer, blod, Den Sorte, kø). Venter på Kims fornemmelse.
 - [x] Milepæl 3: Kortet (ét malet landskab som originalen, hele riget på skærmen; fri bevægelse med rejsemåler, terræn gør turen kortere; steder man går ind i; overfald; kamp fra kortet med livet med; død = guld på jorden; månefaser/Blodmåne; titelmenu)
-- [ ] Milepæl 4: Indhold (næste)
-- [ ] Milepæl 5: Slutspil
+- [x] Milepæl 4: Indhold (byer med smed/kro/kræmmer/våbenmester/tempel, erfaring, udstyr, huler med uhyreflokke og skattekister, 7 skatte, lejr-menu, kampplads efter region)
+- [x] Milepæl 5: Slutspil, første version (Blodmåne, Den Blege Vogter, Månehjertet, sejr). Mangler: AI-riddere på kortet
 - [ ] Milepæl 6: Finish
 
 ## Kode
 - `npm run check` = build + Vitest + Playwright. Alle tal i `src/data/tuning.ts` (tune-panel F2).
 - Kortet: `src/world/mapgen.ts` (landskab i celler, steder, veje, floder) og `src/world/adventure.ts` (fri gang, rejsemåler, steder, overfald, død); tegnes i `src/render/map2d.ts`. Ingen felter/terning (Kims ønske).
+- Udstyr/byer: `src/data/items.ts`; uhyrer: `src/data/monsters.ts` (tegnes i `src/render/monsters2d.ts`); kampbaggrunde: `src/render/stage.ts` (THEMES).
 - Kampregler er ren logik i `src/combat/fighter.ts` (testes uden grafik); tegning i `src/render/`; `?poser` viser alle stillinger.
 - Playwright-tests bruger falske controllere (`navigator.getGamepads` mockes) og `window.__moonknight.snapshot()`.
 

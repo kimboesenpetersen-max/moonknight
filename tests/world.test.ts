@@ -180,6 +180,7 @@ describe('fri rejse', () => {
     expect(a.hero(0).gold).toBeGreaterThan(gold);
     expect(a.hero(0).hp).toBe(40);
     expect(cave.looted).toBe(true);
+    expect(a.phase).toBe('loot');
   });
 
   it('døden: guldet bliver liggende, ridderen vågner ved borgen, og en anden kan samle det op', () => {
@@ -213,17 +214,106 @@ describe('fri rejse', () => {
     expect(a.hero(1).deaths).toBe(1);
   });
 
-  it('byen heler for guld; hjemme i borgen heler man helt', () => {
-    const a = mk([0]);
+  it('byen: seng heler for guld, smeden sælger, forlad byen slutter turen; borgen heler helt', () => {
+    const a = mk([0, 1]);
     a.hero(0).hp = 20;
+    a.hero(0).gold = 100;
     walkInto(a, 'town');
+    expect(a.phase).toBe('town');
+    expect(a.townAction('bed')).toBe(true);
     expect(a.hero(0).hp).toBe(a.hero(0).maxHp);
-    expect(a.hero(0).gold).toBe(0);
+    expect(a.hero(0).gold).toBe(90);
+    expect(a.townAction('bed')).toBe(false); // allerede helet
+    expect(a.townAction('sword')).toBe(true);
+    expect(a.hero(0).gear.sword).toBe(1);
+    expect(a.hero(0).gold).toBe(45);
+    expect(a.modsOf(a.hero(0)).damage).toBeGreaterThan(1);
+    expect(a.townAction('armor')).toBe(true);
+    expect(a.modsOf(a.hero(0)).armor).toBeGreaterThan(0);
+    expect(a.townAction('sword')).toBe(false); // for fattig
+    a.townAction('leave');
+    expect(a.phase).toBe('walk');
+    expect(a.current.slot).toBe(1);
+    a.camp();
     a.hero(0).hp = 5;
     const c = castleOf(a.map, 0);
     a.current.x = c.x + PLACE_RADIUS + 0.4; a.current.y = c.y; a.inside = null;
     walkFor(a, -1, 0, 1);
     expect(a.hero(0).hp).toBe(a.hero(0).maxHp);
+  });
+
+  it('træning koster erfaring og giver mere liv', () => {
+    const a = mk([0]);
+    a.hero(0).xp = 200;
+    walkInto(a, 'town');
+    const before = a.hero(0).maxHp;
+    expect(a.townAction('train:liv')).toBe(true);
+    expect(a.hero(0).xp).toBe(160);
+    expect(a.hero(0).maxHp).toBeGreaterThan(before);
+    expect(a.hero(0).gear.stats.liv).toBe(1);
+  });
+
+  it('en hule giver en skattekiste med guld; lukker man den, slutter turen', () => {
+    const a = mk([0, 1]);
+    walkInto(a, 'cave');
+    a.fightResult(0, 50);
+    expect(a.phase).toBe('loot');
+    expect(a.loot!.gold).toBeGreaterThan(0);
+    expect(a.hero(0).xp).toBeGreaterThan(0);
+    a.closeLoot();
+    expect(a.phase).toBe('walk');
+    expect(a.current.slot).toBe(1);
+  });
+
+  it('Blodmånen: Vogteren på alteret giver Månehjertet; hjem til borgen = sejr', () => {
+    const a = mk([0]);
+    a.ambushRate = 0;
+    while (!a.bloodMoon) a.camp();
+    walkInto(a, 'altar');
+    expect(a.phase).toBe('fight');
+    expect(a.fight!.foe.kind === 'monster' && a.fight!.foe.boss).toBe(true);
+    a.fightResult(0, 30);
+    expect(a.hero(0).heart).toBe(true);
+    expect(a.heartTaken).toBe(true);
+    const c = castleOf(a.map, 0);
+    a.current.x = c.x + PLACE_RADIUS + 0.4; a.current.y = c.y; a.inside = null; a.phase = 'walk'; a.left = a.budget;
+    walkFor(a, -1, 0, 1);
+    expect(a.phase).toBe('won');
+    expect(a.winner).toBe(0);
+  });
+
+  it('dør bæreren, falder Månehjertet; en anden ridder kan tage det', () => {
+    const a = mk([0, 1]);
+    a.hero(0).heart = true;
+    a.heartTaken = true;
+    walkInto(a, 'cave');
+    a.fightResult(null, 0);
+    expect(a.hero(0).heart).toBe(false);
+    const pile = a.piles.find((p) => p.heart)!;
+    expect(pile).toBeTruthy();
+    a.current.x = pile.x - 1.6; a.current.y = pile.y;
+    walkFor(a, 1, 0, 0.5);
+    expect(a.hero(1).heart).toBe(true);
+  });
+
+  it('gudernes nåde: dræbt af et uhyre beholder man guldet', () => {
+    const a = mk([0]);
+    a.hero(0).gold = 80;
+    a.hero(0).blessed = true;
+    walkInto(a, 'cave');
+    a.fightResult(null, 0);
+    expect(a.hero(0).gold).toBe(80);
+    expect(a.hero(0).blessed).toBe(false);
+    expect(a.piles).toHaveLength(0);
+  });
+
+  it('eliksiren heler på kortet', () => {
+    const a = mk([0]);
+    a.hero(0).hp = 10;
+    expect(a.drinkPotion()).toBe(true);
+    expect(a.hero(0).hp).toBe(10 + a.hero(0).maxHp * 0.5);
+    expect(a.hero(0).potions).toBe(0);
+    expect(a.drinkPotion()).toBe(false);
   });
 
   it('man går ikke ind i det samme sted igen, før man har forladt det', () => {
@@ -276,6 +366,8 @@ describe('fri rejse', () => {
       if (i % 40 === 0) { dx = rnd() * 2 - 1; dy = rnd() * 2 - 1; }
       a.walk(dx, dy, 1 / 60);
       if (a.phase === 'fight') a.fightResult(rnd() < 0.6 ? a.fight!.hero : null, 30);
+      if (a.phase === 'loot') a.closeLoot();
+      if (a.phase === 'town') { a.townAction(['bed', 'sword', 'potion', 'ale'][i % 4]); a.townAction('leave'); }
       for (const h of a.heroes) {
         expect(Number.isFinite(h.x) && Number.isFinite(h.y)).toBe(true);
         expect(h.hp).toBeGreaterThan(0);

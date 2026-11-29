@@ -252,7 +252,10 @@ export class MapView {
       if (this.sx(p.x) < -200 || this.sx(p.x) > this.w + 200 || this.sy(p.y) < -200 || this.sy(p.y) > this.h + 200) continue;
       items.push({ y: p.y, draw: () => this.drawPlace(p, adv, time) });
     }
-    for (const pile of adv.piles) items.push({ y: pile.y, draw: () => coins(ctx, this.sx(pile.x), this.sy(pile.y), z * 0.35) });
+    for (const pile of adv.piles) items.push({ y: pile.y, draw: () => {
+      if (pile.gold > 0) coins(ctx, this.sx(pile.x), this.sy(pile.y), z * 0.35);
+      if (pile.heart) heartGem(ctx, this.sx(pile.x), this.sy(pile.y) - z * 0.6, z * 0.5, time);
+    } });
     for (const h of adv.heroes) items.push({ y: h.y + 0.01, draw: () => this.drawHero(h, adv, time, dt) });
     items.sort((a, b) => a.y - b.y);
     for (const it of items) it.draw();
@@ -364,7 +367,7 @@ export class MapView {
         break;
       }
       case 'altar': {
-        const blood = adv.bloodMoon;
+        const blood = adv.bloodMoon && !adv.heartTaken;
         ctx.save();
         ctx.shadowColor = blood ? 'rgba(255,40,20,0.95)' : 'rgba(200,200,230,0.4)';
         ctx.shadowBlur = s * (blood ? 4 + Math.sin(time * 3) : 1.5);
@@ -379,10 +382,7 @@ export class MapView {
           ctx.fillStyle = '#6a6470';
           box(ctx, X + Math.cos(a) * s * 3 - s * 0.25, Y + Math.sin(a) * s * 1.7 - s * 1.2, s * 0.5, s * 1.3);
         }
-        ctx.fillStyle = blood ? '#e2492c' : '#d9d0c0';
-        ctx.beginPath();
-        ctx.arc(X, Y - s * 0.1, s * 0.7, 0, Math.PI * 2);
-        ctx.fill();
+        if (!adv.heartTaken) heartGem(ctx, X, Y - s * 0.5, s * (blood ? 0.9 : 0.6), time, !blood);
         break;
       }
     }
@@ -432,6 +432,7 @@ export class MapView {
     ctx.setTransform(d * s * h.dir, 0, 0, -d * s, d * X, d * Y);
     drawKnight(ctx, solve(w.joints, true), palette(KNIGHTS[h.slot]), NONE, 0.035);
     ctx.restore();
+    if (h.heart) heartGem(ctx, X, Y - s * 2.3, s * 0.32, time);
     if (active) {
       ctx.font = `700 ${Math.max(11, this.zoom * 1.1)}px 'Palatino Linotype', Georgia, serif`;
       ctx.textAlign = 'center';
@@ -576,4 +577,28 @@ function shade(hexColor: string, k: number): string {
   const n = parseInt(hexColor.slice(1), 16);
   const r = Math.min(255, ((n >> 16) & 255) * k), g = Math.min(255, ((n >> 8) & 255) * k), b = Math.min(255, (n & 255) * k);
   return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+
+/** Månehjertet: en pulserende, rød sten. dim = sovende (uden for Blodmånen). */
+function heartGem(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, time: number, dim = false): void {
+  const beat = 1 + (dim ? 0 : 0.12 * Math.max(0, Math.sin(time * 5)) ** 4);
+  ctx.save();
+  ctx.shadowColor = dim ? 'rgba(160,60,60,0.5)' : 'rgba(255,40,20,0.95)';
+  ctx.shadowBlur = r * (dim ? 1 : 2.5);
+  ctx.fillStyle = dim ? '#6a2a2a' : '#e0281a';
+  ctx.strokeStyle = '#1a0606';
+  ctx.lineWidth = Math.max(1.5, r * 0.15);
+  const R = r * beat;
+  ctx.beginPath();
+  ctx.moveTo(x, y + R);
+  ctx.bezierCurveTo(x - R * 1.4, y - R * 0.1, x - R * 0.8, y - R * 1.2, x, y - R * 0.45);
+  ctx.bezierCurveTo(x + R * 0.8, y - R * 1.2, x + R * 1.4, y - R * 0.1, x, y + R);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,220,200,0.6)';
+  ctx.beginPath();
+  ctx.ellipse(x - R * 0.35, y - R * 0.35, R * 0.18, R * 0.1, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }

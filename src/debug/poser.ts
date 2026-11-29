@@ -1,5 +1,7 @@
 // Fejlsøgning: ?poser viser ridderen i alle kampstillinger side om side.
 import { AI_KNIGHT, KNIGHTS } from '../data/knights';
+import { MONSTERS } from '../data/monsters';
+import { adjustPose, drawFigure } from '../render/monsters2d';
 import type { Part } from '../combat/fighter';
 import { drawKnight, palette, solve, targetPose, type PoseInput } from '../render/knight2d';
 
@@ -23,11 +25,18 @@ export function runPoser(canvas: HTMLCanvasElement): void {
   ];
   if (new URLSearchParams(location.search).has('big')) {
     // Stort portræt af alle fem riddere.
-    const all = [...KNIGHTS, AI_KNIGHT], cw2 = W / all.length, s2 = H / 2.6;
+    const mon = new URLSearchParams(location.search).has('monsters');
+    const all = mon ? Object.values(MONSTERS).map((m) => m.def) : [...KNIGHTS, AI_KNIGHT];
+    const cw2 = W / all.length, s2 = H / (mon ? 4.2 : 2.6);
+    const attack = new URLSearchParams(location.search).has('attack');
     all.forEach((def, i) => {
-      const pose = { ...base, time: i };
-      ctx.setTransform(dpr * s2, 0, 0, -dpr * s2, dpr * (i * cw2 + cw2 * 0.4), dpr * H * 0.95);
-      drawKnight(ctx, solve(targetPose(pose), true), palette(def), pose.lost, 0.018);
+      const pose = attack ? { ...base, state: 'strike' as const, attackKind: 'hug' as const, progress: 0.5, time: i } : { ...base, time: i, walk: 1, walkPhase: 1 };
+      const j = targetPose(pose);
+      adjustPose(def.body, j);
+      const sc = def.scale ?? 1;
+      ctx.setTransform(dpr * s2 * sc, 0, 0, -dpr * s2 * sc, dpr * (i * cw2 + cw2 * 0.45), dpr * H * 0.92);
+      const two = !def.body || def.body === 'knight' || def.body === 'faldne' || def.body === 'vogter';
+      drawFigure(ctx, def.body, solve(j, two), palette(def), pose.lost, 0.02 / sc * 1.15, i);
     });
     (window as unknown as { __poserReady: boolean }).__poserReady = true;
     return;

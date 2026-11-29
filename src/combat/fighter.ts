@@ -37,6 +37,8 @@ export interface Body {
 
 export interface Fighter {
   id: number;
+  /** Hold: 0 = ridderne, 1 = monstrene. I laboratoriet har alle hver sit hold. */
+  team: number;
   name: string;
   body: Body;
   mods: KnightMods;
@@ -103,7 +105,7 @@ export function makeFighter(id: number, name: string, mods: KnightMods, x: numbe
   const maxHp = t.hpMax * mods.hp;
   const maxStamina = t.staminaMax * mods.stamina;
   return {
-    id, name, mods,
+    id, team: id, name, mods,
     body: { x, z, vx: 0, vz: 0, dir, radius: t.knightRadius },
     hp: maxHp, maxHp, stamina: maxStamina, maxStamina, exhausted: false,
     state: 'ready', stateTime: 0, stateDur: 0, attack: null, height: 0,
@@ -509,11 +511,11 @@ export function resolveStrikes(fighters: readonly Fighter[], t: Tuning, rnd: () 
   for (const f of fighters) {
     if (f.state !== 'strike' || !f.attack || f.attack.done || f.attack.kind === 'knife') continue;
     const a = f.attack;
-    const reach = reachFor(a.kind, t);
+    const reach = reachFor(a.kind, t) * (f.mods.reach ?? 1);
     let best: Fighter | null = null;
     let bestD = Infinity;
     for (const g of fighters) {
-      if (g === f || g.state === 'dead') continue;
+      if (g === f || g.state === 'dead' || g.team === f.team) continue;
       // Bagudstikket rammer bag ved ridderen.
       const ahead = (g.body.x - f.body.x) * f.body.dir * (a.kind === 'backstab' ? -1 : 1);
       // Kun det, der står foran sværdet og på næsten samme dybde, kan rammes.
@@ -587,7 +589,7 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
   const open = g.blocking && !covers;
   const part = pickPart(a.kind, a.height, rnd, g.lost);
   const partMul = part === 'head' ? t.headMultiplier : part === 'torso' ? 1 : t.limbMultiplier;
-  const damage = damageFor(a.kind, a.height, t) * f.mods.damage * partMul * (open ? t.wrongBlockBonus : 1) * (1 - t.armorReduction);
+  const damage = damageFor(a.kind, a.height, t) * f.mods.damage * partMul * (open ? t.wrongBlockBonus : 1) * (1 - Math.min(0.85, t.armorReduction + (g.mods.armor ?? 0)));
   const hpBefore = g.hp;
   g.hp -= damage;
   events.push({ type: 'hit', f: f.id, target: g.id, part, damage, kind: a.kind, height: a.height, open });
@@ -636,7 +638,7 @@ export function knifeHit(g: Fighter, owner: number, ownerMods: KnightMods, dirX:
     return 'blocked';
   }
   const part: Part = rnd() < 0.25 && !g.lost.head ? 'head' : 'torso';
-  const damage = t.knifeDamage * ownerMods.damage * (part === 'head' ? t.headMultiplier : 1) * (1 - t.armorReduction);
+  const damage = t.knifeDamage * ownerMods.damage * (part === 'head' ? t.headMultiplier : 1) * (1 - Math.min(0.85, t.armorReduction + (g.mods.armor ?? 0)));
   g.hp -= damage;
   events.push({ type: 'hit', f: owner, target: g.id, part, damage, kind: 'knife', height: 0, open: false });
   g.wounds[part]++;

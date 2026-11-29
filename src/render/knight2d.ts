@@ -6,6 +6,8 @@ import type { AttackKind, FState, Part } from '../combat/fighter';
 
 export interface KnightLook {
   id?: string;
+  skin?: number;
+  body?: string;
   tabard: number;
   plume: number;
   armor: number;
@@ -341,6 +343,9 @@ export interface Palette {
   steel: string;
   eyes: string | null;
   emblem: string;
+  /** Hud (uhyrer) og kropstype, så afhuggede lemmer tegnes rigtigt. */
+  skin: string;
+  body: string;
 }
 
 export function palette(c: KnightLook, flash = 0): Palette {
@@ -360,6 +365,8 @@ export function palette(c: KnightLook, flash = 0): Palette {
     steel: '#cfd3da',
     eyes: c.eyes ? hex(c.eyes) : null,
     emblem: c.id ?? '',
+    skin: f(hex(c.skin ?? c.armor)),
+    body: c.body ?? 'knight',
   };
 }
 
@@ -368,7 +375,7 @@ function mixRed(rgb: string, k: number): string {
   return `rgb(${(m[0] + (255 - m[0]) * k * 0.7) | 0},${(m[1] * (1 - k * 0.6)) | 0},${(m[2] * (1 - k * 0.6)) | 0})`;
 }
 
-function poly(ctx: CanvasRenderingContext2D, pts: number[], fill: string, stroke = true): void {
+export function poly(ctx: CanvasRenderingContext2D, pts: number[], fill: string, stroke = true): void {
   ctx.beginPath();
   ctx.moveTo(pts[0], pts[1]);
   for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
@@ -378,7 +385,7 @@ function poly(ctx: CanvasRenderingContext2D, pts: number[], fill: string, stroke
   if (stroke) ctx.stroke();
 }
 
-function joint(ctx: CanvasRenderingContext2D, p: P, r: number, fill: string): void {
+export function joint(ctx: CanvasRenderingContext2D, p: P, r: number, fill: string): void {
   ctx.beginPath();
   ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
   ctx.fillStyle = fill;
@@ -386,7 +393,7 @@ function joint(ctx: CanvasRenderingContext2D, p: P, r: number, fill: string): vo
   ctx.stroke();
 }
 
-function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, w: number): void {
+export function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, w: number): void {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = w;
@@ -398,7 +405,7 @@ function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, w: nu
 }
 
 /** Transformer, så tegningen følger en vinkel (lokal y = op langs vinklen). */
-function at(ctx: CanvasRenderingContext2D, p: P, angleFromUp: number, draw: () => void): void {
+export function at(ctx: CanvasRenderingContext2D, p: P, angleFromUp: number, draw: () => void): void {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(-angleFromUp);
@@ -407,7 +414,7 @@ function at(ctx: CanvasRenderingContext2D, p: P, angleFromUp: number, draw: () =
 }
 
 /** Lokal ramme for et lem: a i (0,0) og b nedad ad -y. Giver længden. */
-function frame(ctx: CanvasRenderingContext2D, a: P, b: P, draw: (len: number) => void): void {
+export function frame(ctx: CanvasRenderingContext2D, a: P, b: P, draw: (len: number) => void): void {
   const dx = b.x - a.x, dy = b.y - a.y;
   const ang = Math.atan2(dx, -dy);
   at(ctx, a, -ang, () => draw(Math.hypot(dx, dy)));
@@ -680,6 +687,21 @@ export function drawLimb(ctx: CanvasRenderingContext2D, part: Exclude<Part, 'tor
   ctx.lineJoin = 'round';
   ctx.lineWidth = lineW;
   ctx.strokeStyle = OUT;
+  if (pal.body !== 'knight' && pal.body !== 'faldne' && pal.body !== 'vogter') {
+    // Uhyrernes lemmer: hud og knogle.
+    if (part === 'head') {
+      joint(ctx, { x: 0, y: 0 }, 0.17, pal.skin);
+      ctx.fillStyle = pal.eyes ?? '#fff';
+      ctx.fillRect(0.04, 0.02, 0.06, 0.04);
+      joint(ctx, { x: 0, y: -0.16 }, 0.06, '#6a0a0a');
+    } else {
+      const long = part === 'legL' || part === 'legR' ? THIGH + SHIN : UPPER + FORE;
+      poly(ctx, [-0.06, 0, 0.06, 0, 0.045, -long, -0.045, -long], pal.skin);
+      joint(ctx, { x: 0, y: 0 }, 0.07, '#6a0a0a');
+      joint(ctx, { x: 0, y: 0 }, 0.03, BONE);
+    }
+    return;
+  }
   const o = { x: 0, y: 0 };
   if (part === 'head') {
     drawHead(ctx, pal);

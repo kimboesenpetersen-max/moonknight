@@ -4,6 +4,23 @@ export interface KnightMods {
   stamina: number;
   hp: number;
   speed: number;
+  /** Ekstra rustning (andel af skaden, der tages af), oven i den grundlæggende. */
+  armor?: number;
+  /** Rækkevidde-faktor (store monstre når længere). */
+  reach?: number;
+  /** Kropsstørrelse (bredde i kampen). */
+  size?: number;
+}
+
+/** Hvordan en figur tegnes. Ridderne er 'knight'; monstrene har egne kroppe. */
+export type BodyKind = 'knight' | 'gnaver' | 'trold' | 'ravnemand' | 'knoglehund' | 'faldne' | 'vogter';
+
+/** Computerens kampstil (andele og tempo). */
+export interface AiStyle {
+  thrust?: number;
+  aggression?: number;
+  dodge?: number;
+  block?: number;
 }
 
 export interface KnightDef {
@@ -16,6 +33,11 @@ export interface KnightDef {
   perk: string;
   mods: KnightMods;
   eyes?: number;
+  body?: BodyKind;
+  /** Tegnestørrelse (1 = en ridder). */
+  scale?: number;
+  ai?: AiStyle;
+  skin?: number;
 }
 
 const base: KnightMods = { damage: 1, stamina: 1, hp: 1, speed: 1 };

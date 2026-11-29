@@ -72,6 +72,16 @@ Følelsen i kampen er alfa og omega. Intet andet i spillet er vigtigere. Den ska
 - **Udstyr**: våbentyper med forskellig rytme (sværd, økse, morgenstjerne, spyd, tohåndssværd) og rustning (læder, ringbrynje, plade). Tungere giver mere beskyttelse, men gør dig langsommere.
 - **Magiske genstande**: sjældne fund i huler, fx ring der hæler, amulet mod gift, forbandet sværd.
 
+### 3.6 Som bygget nu (milepæl 4 og 5, første version)
+- **Byer**: Kroen (seng 10 g, øl og rygter 2 g), Smeden (4 sværd og 4 rustninger i trin), Kræmmeren (eliksir 15 g, max 3; kastekniv 6 g, max 4), Våbenmesteren (erfaring → Styrke, Udholdenhed, Liv, Smidighed), Templet (Gudernes nåde 30 g: dræbt af et uhyre beholder man guldet). At gå ind i en by koster resten af turen; man forlader den, når man er færdig.
+- **Huler**: en flok af regionens uhyrer. Sejr = skattekiste med guld, måske eliksir, knive og en af 7 unikke skatte (Ravnetanden, Ulvepelsen, Benamuletten, Vandrestøvlerne, Skyggekappen, Blodringen, Jernhjertet). Hulen er derefter tom.
+- **Overfald** ude i landet: regionens uhyrer, lidt mindre flok, lidt guld og erfaring.
+- **Flokke**: uhyrerne skiftes til at angribe (den nærmeste går på, de andre lurer), ellers er en flok umulig.
+- **Lejr**: knappen på kortet = gør holdt: rejs videre, drik eliksir eller slå lejr.
+- **Blodmånen** (hver 4. runde): alteret åbner, Den Blege Vogter kæmper. Sejr = Månehjertet. Bæreren har et rødt hjerte over hovedet. Dør bæreren, ligger hjertet på jorden; dræber en anden ridder ham, tager han det. Bær det hjem til egen borg = sejr.
+- **Død**: guld og Månehjertet bliver liggende; ridderen vågner hjemme med fuldt liv og beholder udstyr og erfaring (mildere end planlagt, så vennerne ikke falder helt fra; kan strammes).
+- **Kamppladsen** skifter efter sted: skov, mose, knoglebakker, ørkenruiner, brændt mark, dalen, hule med fakler og alteret under Blodmånen.
+
 ## 4. Ridderne
 Fire riddere med hver sin farve. De har små forskelle, men kan alle blive alt.
 
@@ -89,6 +99,7 @@ Manglende spillere styres af computeren, så der altid er 4 riddere på kortet. 
 - **Mosetrolde**: langsomme og tunge, slår hårdt. Sortmosen.
 - **Ravnemænd**: fuglehoveder med spyd, undviger meget. Grenskov.
 - **Knoglehunde**: skeletulve, angriber i par. Knogleklipperne.
+- **Faldne riddere**: døde riddere i rusten rustning; findes overalt.
 - **Hornede**: gedebukkeriddere i rustning, fjendtlige riddere for viderekomne.
 - **Stenvogtere**: langsomme golemer, næsten umulige at stoppe, men åbne bagfra.
 - **Den Blege Vogter**: boss ved Måne-alteret. Kæmpe, flere faser.
