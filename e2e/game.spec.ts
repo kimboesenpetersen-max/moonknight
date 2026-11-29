@@ -39,13 +39,16 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(padMock);
   await page.goto('./');
   await page.waitForFunction(() => (window.__moonknight?.snapshot().frames ?? 0) > 2);
+  // Disse tests handler om kamp-laboratoriet.
+  await page.evaluate(() => { window.__moonknight!.game.menuIndex = 1; window.__moonknight!.game.startLab(); });
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
 test('titelskærmen viser, hvordan man kommer med', async ({ page }) => {
+  await page.evaluate(() => window.__moonknight!.game.toTitle());
   await expect(page).toHaveTitle('Moonknight');
   await expect(page.locator('#title')).toBeVisible();
-  await expect(page.locator('#title')).toContainText('Træd ind i arenaen');
+  await expect(page.locator('#title')).toContainText('Træd ind');
   await expect(page.locator('.card.empty')).toHaveCount(4);
   // Billedet er ikke sort: 3D-scenen tegnes.
   const shot = await page.locator('#view').screenshot();

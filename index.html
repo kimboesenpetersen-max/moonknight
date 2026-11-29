@@ -12,8 +12,13 @@
 
   <section id="title" class="overlay">
     <h1>Moonknight</h1>
-    <p class="where">Kamp-laboratoriet · Blodmåne</p>
-    <p class="call">Træd ind i arenaen</p>
+    <p class="where">Askeriget · Blodmåne</p>
+    <p class="call">Træd ind</p>
+    <div id="menu" hidden>
+      <button type="button" data-i="0"><b>Eventyr</b><small>Kortet over Askeriget, ture, huler og guld</small></button>
+      <button type="button" data-i="1"><b>Kamp-laboratoriet</b><small>Bare kamp, én mod én</small></button>
+      <p class="menu-hint">Vælg med op/ned, og tryk på knappen (Shift, X eller Enter). Flere kan stadig træde ind.</p>
+    </div>
     <div class="joins">
       <div class="join"><span class="key">A</span><span>Controller</span></div>
       <div class="join"><span class="key">Mellemrum</span><span>Tastatur venstre<br /><small>WASD + V.Shift</small></span></div>
@@ -39,11 +44,13 @@
     <button id="btn-full" type="button" title="Fuld skærm (F11)">Fuld skærm</button>
   </div>
 
+  <div id="mapbar" hidden></div>
+  <div id="log" hidden aria-live="polite"></div>
   <div id="floaters"></div>
   <div id="banner" hidden></div>
   <div id="toasts" aria-live="polite"></div>
   <div id="cards"></div>
-  <div id="ver">Milepæl 2 · F2: tune-panel</div>
+  <div id="ver">Milepæl 3 · F2: tune-panel · Esc: titel</div>
 
   <div id="fatal" hidden>
     <h2>Grafikken kunne ikke starte</h2>

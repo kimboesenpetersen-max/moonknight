@@ -23,13 +23,14 @@ Lokal multiplayer (1-4 spillere, gamepad først) 2D-browserspil (kampe fra siden
 - [x] Design v0.2 + målsætninger + stemningsprøve (docs/demo/stemning.html)
 - [x] Milepæl 1: Fundament (op til 4 riddere går rundt i arena, gamepad + 2x tastatur, tune-panel F2, deploy-workflow)
 - [x] Milepæl 2: Kamp-laboratoriet, nu i 2D (hug/stik i 3 højder, blok, parade+modstød, udholdenhed, lemmer, blod, Den Sorte, kø). Venter på Kims fornemmelse.
-- [ ] Milepæl 3: Kortet (næste)
-- [ ] Milepæl 4: Indhold
+- [x] Milepæl 3: Kortet (2D-kort, nyt hvert spil, 6 regioner, borge, byer, huler, helligdomme, alter; ingen terning: 6 bevægelsespoint, terræn koster; kamp fra kortet med livet med; død = guld bliver liggende; månefaser/Blodmåne; titelmenu Eventyr/Kamp-laboratoriet)
+- [ ] Milepæl 4: Indhold (næste)
 - [ ] Milepæl 5: Slutspil
 - [ ] Milepæl 6: Finish
 
 ## Kode
 - `npm run check` = build + Vitest + Playwright. Alle tal i `src/data/tuning.ts` (tune-panel F2).
+- Kortet: `src/world/mapgen.ts` (kort, terræn, rækkevidde) og `src/world/adventure.ts` (ture, felter, død); tegnes i `src/render/map2d.ts`.
 - Kampregler er ren logik i `src/combat/fighter.ts` (testes uden grafik); tegning i `src/render/`; `?poser` viser alle stillinger.
 - Playwright-tests bruger falske controllere (`navigator.getGamepads` mockes) og `window.__moonknight.snapshot()`.
 

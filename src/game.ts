@@ -5,7 +5,10 @@ import { InputManager, deviceLabel, type Controls, type DeviceId } from './core/
 import { makeRng } from './core/rng';
 import { Roster } from './core/roster';
 import type { CombatEvent, FState, Fighter, Part } from './combat/fighter';
-import { AI_SLOT, Match, type Combatant } from './combat/match';
+import { AI_SLOT, Match, type Combatant, type DuelSide } from './combat/match';
+import { AI_KNIGHT, KNIGHTS } from './data/knights';
+import { MapView } from './render/map2d';
+import { Adventure } from './world/adventure';
 import { tuning } from './data/tuning';
 import { Effects, Trail } from './render/effects2d';
 import { dampPose, drawKnife, drawKnight, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
@@ -27,6 +30,7 @@ export interface GameEvents {
   onChange?(): void;
   onDevice?(id: DeviceId, connected: boolean): void;
   onCombat?(e: CombatEvent, game: Game): void;
+  onToast?(text: string): void;
 }
 
 const MAX_DT = 1 / 20;
@@ -52,9 +56,23 @@ export class Game {
   private lastControls = new Map<DeviceId, Controls>();
   frames = 0;
   events: GameEvents = {};
+  /** title = titel og menu, lab = kamp-laboratoriet, map = kortet, fight = kamp fra kortet. */
+  mode: 'title' | 'lab' | 'map' | 'fight' = 'title';
+  menuIndex = 0;
+  adventure: Adventure | null = null;
+  readonly mapView: MapView;
+  /** Brikkernes viste position på kortet (glider under bevægelse). */
+  tokens = new Map<number, { x: number; y: number }>();
+  /** Nedtælling fra "X møder Y" til kampen starter. */
+  fightIntro = 0;
+  private moveT = 0;
+  private lastStep = -1;
+  private navPrev = new Map<DeviceId, number>();
+  private quitAsked = 0;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
     this.stage = new Stage(canvas);
+    this.mapView = new MapView(this.stage.ctx);
     this.floaters = new Floaters(overlay);
     this.match = new Match(tuning, makeRng(Date.now() % 100000));
   }
@@ -83,10 +101,11 @@ export class Game {
   }
 
   join(device: DeviceId): boolean {
+    if (this.mode === 'map' || this.mode === 'fight') return false; // eventyret er i gang
     const slot = this.roster.join(device);
     if (slot === -1) return false;
     this.sound.join();
-    this.match.setEntrants(this.entrants());
+    if (this.mode === 'lab') this.match.setEntrants(this.entrants());
     this.events.onChange?.();
     return true;
   }
@@ -94,12 +113,62 @@ export class Game {
   leave(device: DeviceId): boolean {
     const slot = this.roster.leave(device);
     if (slot === -1) return false;
-    this.match.setEntrants(this.entrants());
+    if (this.mode === 'lab') this.match.setEntrants(this.entrants());
     this.events.onChange?.();
     return true;
   }
 
-  /** Én frame: læs input, kæmp, animér og tegn. */
+  /** Titelmenuen: vælg eventyr eller kamp-laboratoriet. */
+  menuSelect(index: number): void {
+    if (this.roster.count === 0) return;
+    this.menuIndex = index;
+    if (index === 0) this.startAdventure();
+    else this.startLab();
+  }
+
+  startLab(): void {
+    this.mode = 'lab';
+    this.match.reset();
+    this.match.setEntrants(this.entrants());
+    this.events.onChange?.();
+  }
+
+  startAdventure(seed?: number): void {
+    const slots = this.entrants().map((e) => e.slot);
+    if (!slots.length) return;
+    this.adventure = new Adventure(slots, tuning.hpMax, Math.random, seed, tuning.moveRange);
+    this.match.reset();
+    this.tokens = new Map(this.adventure.heroes.map((h) => [h.slot, { x: this.adventure!.node(h.node).x, y: this.adventure!.node(h.node).y }]));
+    this.moveT = 0;
+    this.fightIntro = 0;
+    this.mode = 'map';
+    this.sound.victory();
+    this.events.onChange?.();
+  }
+
+  /** Afbryd eventyret: kræver to tryk inden for 1,5 s, så det ikke sker ved et uheld. */
+  requestTitle(): void {
+    const now = performance.now();
+    if (this.mode === 'lab' || now - this.quitAsked < 1500) {
+      this.quitAsked = 0;
+      this.toTitle();
+    } else {
+      this.quitAsked = now;
+      this.events.onToast?.('Tryk igen for at afslutte eventyret');
+    }
+  }
+
+  toTitle(): void {
+    this.mode = 'title';
+    this.adventure = null;
+    this.match.reset();
+    this.views.clear();
+    this.fx.clear(0);
+    this.floaters.clear();
+    this.events.onChange?.();
+  }
+
+  /** Én frame: læs input, og kør titel, kort eller kamp. */
   tick(dt: number): void {
     this.input.deadzone = tuning.stickDeadzone;
     const state = this.input.poll();
@@ -110,12 +179,137 @@ export class Game {
       if (c.pressed.join || c.pressed.attack || c.pressed.block) this.sound.unlock();
       const slot = this.roster.indexOf(id);
       if (slot === -1 && c.pressed.join) {
-        // Tasten, man trådte ind med, må ikke også svinge sværdet.
+        // Tasten, man trådte ind med, må ikke også svinge sværdet eller vælge i menuen.
         if (this.join(id)) for (const k of Object.keys(c.pressed) as (keyof Controls['pressed'])[]) c.pressed[k] = false;
+      } else if (slot !== -1 && c.pressed.leave) {
+        if (this.mode === 'title' || this.mode === 'lab') this.leave(id);
+        else this.requestTitle();
       }
-      else if (slot !== -1 && c.pressed.leave) this.leave(id);
     }
 
+    const modeBefore = this.mode;
+    if (this.mode === 'title') this.tickTitle(state);
+    // Det tryk, der valgte i menuen, må ikke også bruges i det næste (fx "bliv stående" på kortet).
+    if (this.mode !== modeBefore) for (const c of state.values()) for (const k of Object.keys(c.pressed) as (keyof Controls['pressed'])[]) c.pressed[k] = false;
+    if (this.mode === 'map') this.tickMap(dt, state);
+    if (this.mode === 'lab' || this.mode === 'fight') this.tickFight(dt, state);
+    else {
+      this.time += dt;
+      if (this.mode === 'title') {
+        this.updateCamera(dt);
+        this.render();
+      }
+    }
+    this.frames++;
+  }
+
+  private tickTitle(state: Map<DeviceId, Controls>): void {
+    for (const [id, c] of state) {
+      if (this.roster.indexOf(id) === -1) continue;
+      const dirY = c.moveY > 0.5 ? 1 : c.moveY < -0.5 ? -1 : 0;
+      const prev = this.navPrev.get(id) ?? 0;
+      if (dirY !== prev && dirY !== 0) {
+        this.menuIndex = dirY > 0 ? 0 : 1;
+        this.events.onChange?.();
+      }
+      this.navPrev.set(id, dirY);
+      if (c.pressed.attack || c.pressed.join) {
+        this.menuSelect(this.menuIndex);
+        return;
+      }
+    }
+  }
+
+  /** Kortet: enhver controller styrer den ridder, der har tur. */
+  private tickMap(dt: number, state: Map<DeviceId, Controls>): void {
+    const adv = this.adventure!;
+    let fire = false, sx = 0, sy = 0;
+    for (const [id, c] of state) {
+      if (c.pressed.attack || c.pressed.join) fire = true;
+      const dx = Math.abs(c.moveX) > 0.5 ? Math.sign(c.moveX) : 0, dy = Math.abs(c.moveY) > 0.5 ? Math.sign(c.moveY) : 0;
+      const key = dx * 3 + dy;
+      const prev = this.navPrev.get(id) ?? 0;
+      if (key !== 0 && key !== prev) { sx = dx; sy = dy; }
+      this.navPrev.set(id, key);
+    }
+    if (adv.phase === 'choose') {
+      if (sx || sy) {
+        adv.steer(sx, sy);
+        this.sound.step(0.3, 0);
+        this.events.onChange?.();
+      }
+      if (fire) {
+        adv.confirm();
+        this.moveT = 0;
+        this.events.onChange?.();
+      }
+    } else if (adv.phase === 'moving') {
+      // Brikken går fra felt til felt.
+      this.moveT += dt * 4.5;
+      const path = adv.path;
+      const i = Math.min(path.length - 1, Math.floor(this.moveT));
+      const k = Math.min(1, this.moveT - i);
+      const A = adv.node(path[i]), B = adv.node(path[Math.min(path.length - 1, i + 1)]);
+      this.tokens.set(adv.current.slot, { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k });
+      const step = Math.floor(this.moveT);
+      if (step !== this.lastStep) { this.lastStep = step; this.sound.step(0.6, 0); }
+      if (this.moveT >= path.length - 1) {
+        adv.arrive();
+        this.lastStep = -1;
+        this.syncTokens();
+        if ((adv.phase as string) === 'fight') {
+          this.fightIntro = 1.8;
+          this.sound.join();
+        }
+        this.events.onChange?.();
+      }
+    } else if (adv.phase === 'fight' && this.fightIntro > 0) {
+      this.fightIntro -= dt;
+      if (this.fightIntro <= 0) this.beginMapFight();
+    }
+    this.time += dt;
+    this.mapView.layout(this.stage.w, this.stage.h, adv.map, 70, 150);
+    this.mapView.draw(adv, this.stage.w, this.stage.h, this.stage.dpr, this.time, [...this.tokens].map(([slot, p]) => ({ slot, ...p })));
+  }
+
+  private syncTokens(): void {
+    const adv = this.adventure!;
+    for (const h of adv.heroes) this.tokens.set(h.slot, { x: adv.node(h.node).x, y: adv.node(h.node).y });
+  }
+
+  /** Start kampen fra kortet med ridderens nuværende liv. */
+  private beginMapFight(): void {
+    const adv = this.adventure!;
+    const f = adv.fight!;
+    const hero = adv.hero(f.hero);
+    const sides: DuelSide[] = [{ def: KNIGHTS[hero.slot], slot: hero.slot, device: this.roster.slots[hero.slot] ?? null, hp: hero.hp }];
+    if (f.foe.kind === 'hero') {
+      const other = adv.hero(f.foe.slot);
+      sides.push({ def: KNIGHTS[other.slot], slot: other.slot, device: this.roster.slots[other.slot] ?? null, hp: other.hp });
+    } else {
+      sides.push({ def: { ...AI_KNIGHT, name: f.foe.name, mods: f.foe.mods }, slot: AI_SLOT, device: null });
+    }
+    this.match.startDuel(sides);
+    this.mode = 'fight';
+    this.events.onChange?.();
+  }
+
+  private endMapFight(): void {
+    const adv = this.adventure!;
+    const w = this.match.winner;
+    const winner = w && w.slot !== AI_SLOT ? w.slot : null;
+    adv.fightResult(winner, w ? w.fighter.hp : 0);
+    this.match.reset();
+    this.views.clear();
+    this.fx.clear(0);
+    this.floaters.clear();
+    this.syncTokens();
+    this.mode = 'map';
+    this.events.onChange?.();
+  }
+
+  /** Kamp: både kamp-laboratoriet og kampe fra kortet. */
+  private tickFight(dt: number, state: Map<DeviceId, Controls>): void {
     const events: CombatEvent[] = [];
     const frozen = this.freeze > 0;
     if (frozen) this.freeze = Math.max(0, this.freeze - dt);
@@ -136,7 +330,7 @@ export class Game {
     this.updateCamera(dt);
     this.render();
     this.floaters.update(dt, (p) => this.project(p));
-    this.frames++;
+    if (this.mode === 'fight' && this.match.phase === 'over') this.endMapFight();
   }
 
   project(p: WorldPos): { x: number; y: number } {
@@ -479,8 +673,23 @@ export class Game {
         connected: this.snapshotConnected(c),
       };
     };
+    const adv = this.adventure;
     return {
       frames: this.frames,
+      mode: this.mode,
+      menuIndex: this.menuIndex,
+      adventure: adv ? {
+        turn: adv.current.slot,
+        round: adv.round,
+        moon: adv.moon,
+        phase: adv.phase,
+        points: adv.points,
+        selected: adv.selected,
+        options: [...adv.options.keys()],
+        heroes: adv.heroes.map((h) => ({ ...h })),
+        log: [...adv.log],
+        fight: adv.fight ? { ...adv.fight } : null,
+      } : null,
       phase: m.phase,
       round: m.round,
       wins: [...m.wins],

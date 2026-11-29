@@ -7,7 +7,11 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 **https://kimboesenpetersen-max.github.io/moonknight/**
 
-Åbn linket, tryk **Fuld skærm**, og tryk på en knap for at træde ind. Alene møder du **Den Sorte** (computer-ridder). Er I flere, er det altid én mod én: vinderen bliver på banen, og taberen går bag i køen. Ridderen vender altid mod modstanderen; går man væk, træder man baglæns.
+Åbn linket, tryk **Fuld skærm**, og tryk på en knap for at træde ind. Vælg så **Eventyr** eller **Kamp-laboratoriet** i menuen.
+
+**Eventyret:** et nyt kort over Askeriget hver gang, med seks regioner og en borg i hvert hjørne. Ingen terning: hver tur har man 6 bevægelsespoint. Åbent land koster 1, skov, sump og vadesteder 2, og bjerge 3. Vælg et felt med retning, og gå med kampknappen (enhver controller kan styre den, der har tur). Bliver man stående, hviler man. Huler og vildmark giver kamp og guld, byer heler for guld, helligdomme er et gamble, og lander man på en anden ridder, kæmper man på liv og død. Livet følger med mellem kampene. Dør man, ligger guldet tilbage, og man vågner i sin borg. Månen skifter hver runde, og hver 4. runde er det Blodmåne. Esc (to gange) går tilbage til titlen.
+
+**Kamp-laboratoriet:** Alene møder du **Den Sorte** (computer-ridder). Er I flere, er det altid én mod én: vinderen bliver på banen, og taberen går bag i køen. Ridderen vender altid mod modstanderen; går man væk, træder man baglæns.
 
 Styringen er som i originalen: **én knap**. Uden den går man; med den inde afgør **retningen** kampbevægelsen (set fra ridderen, der vender mod højre):
 

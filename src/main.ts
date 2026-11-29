@@ -106,6 +106,11 @@ function boot(): void {
     idle = window.setTimeout(() => document.body.classList.add('idle'), 2500);
   });
 
+  // Esc: tilbage til titlen (eventyret eller laboratoriet afbrydes).
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && game.mode !== 'title') game.requestTitle();
+  });
+
   addEventListener('gamepadconnected', () => game.sound.unlock());
 
   window.__moonknight = { game, tuning, snapshot: () => game.snapshot() };

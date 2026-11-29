@@ -17,7 +17,15 @@ export interface Knife {
   spin: number;
 }
 
-export type Phase = 'lobby' | 'fight' | 'finish' | 'between';
+export type Phase = 'lobby' | 'fight' | 'finish' | 'between' | 'over';
+
+/** En side i en duel fra kortet: en ridder (med sit nuværende liv) eller et monster. */
+export interface DuelSide {
+  def: KnightDef;
+  slot: number;
+  device: DeviceId | null;
+  hp?: number;
+}
 
 export interface Combatant {
   fighter: Fighter;
@@ -51,6 +59,8 @@ export class Match {
   queue: number[] = [];
   /** Knive i luften. */
   knives: Knife[] = [];
+  /** 'lab' = kamp-laboratoriet med kø; 'duel' = én kamp fra kortet, der slutter med fasen 'over'. */
+  mode: 'lab' | 'duel' = 'lab';
   private entrants: Entrant[] = [];
   private champion: number | null = null;
 
@@ -72,8 +82,39 @@ export class Match {
     return this.combatants.map((c) => c.fighter);
   }
 
+  /** Én kamp fra kortet. Slutter med fasen 'over'; winner fortæller, hvem der vandt. */
+  startDuel(sides: DuelSide[]): void {
+    this.mode = 'duel';
+    this.round++;
+    this.phase = 'fight';
+    this.phaseTime = 0;
+    this.winner = null;
+    this.roundStarted = true;
+    this.knives = [];
+    this.queue = [];
+    this.combatants = sides.map((p, i) => {
+      const f = makeFighter(this.round * 10 + i + 1, p.def.name, p.def.mods, i === 0 ? -START_GAP : START_GAP, 0, i === 0 ? 1 : -1, this.t);
+      if (p.hp !== undefined) f.hp = Math.max(1, Math.min(f.maxHp, p.hp));
+      return { fighter: f, def: p.def, slot: p.slot, device: p.device, brain: p.device ? null : makeBrain(this.rnd) };
+    });
+  }
+
+  /** Tilbage til kamp-laboratoriet (eller tomt, hvis ingen spillere). */
+  reset(): void {
+    this.mode = 'lab';
+    this.combatants = [];
+    this.knives = [];
+    this.queue = [];
+    this.entrants = [];
+    this.champion = null;
+    this.phase = 'lobby';
+    this.phaseTime = 0;
+    this.wins = [0, 0, 0, 0, 0];
+  }
+
   /** Spillerne har ændret sig. */
   setEntrants(entrants: Entrant[]): void {
+    if (this.mode === 'duel') return;
     const before = new Set(this.entrants.map((e) => e.slot));
     this.entrants = [...entrants].sort((a, b) => a.slot - b.slot);
     const now = new Set(this.entrants.map((e) => e.slot));
@@ -199,11 +240,11 @@ export class Match {
         this.phase = 'finish';
         this.phaseTime = 0;
         this.winner = standing.length ? this.combatants.find((c) => c.fighter === standing[0]) ?? null : null;
-        if (this.winner) this.wins[this.winner.slot]++;
+        if (this.winner && this.mode === 'lab') this.wins[this.winner.slot]++;
         this.champion = this.winner && this.winner.slot !== AI_SLOT ? this.winner.slot : null;
         // Taberen (et menneske) stilles bagerst i køen.
         for (const c of this.combatants) if (c !== this.winner && c.slot !== AI_SLOT && !this.queue.includes(c.slot)) this.queue.push(c.slot);
-      } else if (fs.length < 2) {
+      } else if (fs.length < 2 && this.mode === 'lab') {
         this.startRound();
       }
     } else if (this.phase === 'finish') {
@@ -214,7 +255,8 @@ export class Match {
         this.phaseTime = 0;
       }
     } else if (this.phase === 'between' && this.phaseTime > 1.1) {
-      this.startRound();
+      if (this.mode === 'duel') this.phase = 'over';
+      else this.startRound();
     }
   }
 }

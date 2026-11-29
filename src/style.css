@@ -285,3 +285,40 @@ body:not(.playing) #cards { opacity: 0.8; }
 @media (prefers-reduced-motion: reduce) {
   .call, .card.disconnected .device { animation: none; }
 }
+
+/* Titelmenu */
+#title.ready .joins { opacity: 0.55; transform: scale(0.9); }
+#title.ready .howto { display: none; }
+#title.ready .call { animation: none; }
+#menu { display: flex; flex-direction: column; gap: 0.5em; margin-top: 1.2em; pointer-events: auto; align-items: center; }
+#menu button {
+  display: flex; flex-direction: column; align-items: center; gap: 0.15em;
+  min-width: 18em; padding: 0.7em 1.4em;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+  font: inherit;
+}
+#menu button b { font: 700 1.3em/1.2 var(--serif); letter-spacing: 0.04em; }
+#menu button small { color: var(--dim); }
+#menu button.active { border-color: var(--red); box-shadow: 0 0 0 2px var(--red), 0 0 24px rgba(200,50,30,0.35); }
+#menu button:focus-visible { outline: 2px solid var(--ink); }
+.menu-hint { color: var(--dim); font-size: 0.8em; margin: 0.3em 0 0; }
+
+/* Kortet */
+#mapbar {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + var(--edge) * 0.5); left: 50%; transform: translateX(-50%);
+  text-align: center; pointer-events: none; text-shadow: 0 2px 6px #000;
+  padding: 0.4em 1.2em; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-width: 90vw;
+}
+.mapbar-top { font: 700 calc(var(--u) * 1.2) / 1.2 var(--serif); }
+.mapbar-top .blood { color: #ff5a3c; }
+.mapbar-hint { color: var(--dim); font-size: 0.85em; margin-top: 0.15em; }
+#log {
+  position: fixed; left: 14px; top: 90px;
+  font-size: 0.78em; color: var(--ink); pointer-events: none; text-shadow: 0 1px 3px #000;
+  display: flex; flex-direction: column; gap: 0.15em;
+}
+#log div { background: rgba(13,7,11,0.6); padding: 0.15em 0.6em; border-left: 2px solid var(--red); }
+#log div:not(:last-child) { opacity: 0.6; }
+.card.turn { box-shadow: 0 0 0 2px var(--c), 0 0 18px var(--c); }
+body.on-map #ver { display: none; }

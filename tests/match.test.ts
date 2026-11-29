@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AI_SLOT, Match } from '../src/combat/match';
+import { AI_KNIGHT, KNIGHTS } from '../src/data/knights';
 import { aiControls, makeBrain } from '../src/combat/ai';
 import { applyControls, isStanding, makeFighter, type CombatEvent } from '../src/combat/fighter';
 import { makeRng } from '../src/core/rng';
@@ -99,6 +100,41 @@ describe('Match', () => {
     m.step(0, new Map([['pad-0' as DeviceId, c]]), []);
     expect(a.body.x).toBe(x);
     expect(a.state).toBe('windup');
+  });
+});
+
+describe('duel fra kortet', () => {
+  it('starter med ridderens nuværende liv og slutter med "over" og en vinder', () => {
+    const m = mk();
+    m.startDuel([
+      { def: KNIGHTS[0], slot: 0, device: 'pad-0', hp: 40 },
+      { def: { ...AI_KNIGHT, name: 'Gravridderen' }, slot: AI_SLOT, device: null },
+    ]);
+    expect(m.mode).toBe('duel');
+    expect(m.combatants[0].fighter.hp).toBe(40);
+    expect(m.combatants[1].brain).not.toBeNull();
+    m.combatants[1].fighter.state = 'dead';
+    for (let i = 0; i < 60 * 6 && m.phase !== 'over'; i++) m.step(1 / 60, none, []);
+    expect(m.phase).toBe('over');
+    expect(m.winner?.slot).toBe(0);
+    expect(m.wins).toEqual([0, 0, 0, 0, 0]); // dueller tæller ikke i laboratoriet
+  });
+  it('to menneskers duel har ingen computer', () => {
+    const m = mk();
+    m.startDuel([
+      { def: KNIGHTS[0], slot: 0, device: 'pad-0' },
+      { def: KNIGHTS[1], slot: 1, device: 'kb-left' },
+    ]);
+    expect(m.combatants.every((c) => c.brain === null)).toBe(true);
+  });
+  it('spillere, der kommer og går, rører ikke en duel', () => {
+    const m = mk();
+    m.startDuel([{ def: KNIGHTS[0], slot: 0, device: 'pad-0' }, { def: AI_KNIGHT, slot: AI_SLOT, device: null }]);
+    m.setEntrants([{ slot: 2, device: 'kb-right' }]);
+    expect(m.combatants.map((c) => c.slot)).toEqual([0, AI_SLOT]);
+    m.reset();
+    expect(m.mode).toBe('lab');
+    expect(m.phase).toBe('lobby');
   });
 });
 

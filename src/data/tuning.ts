@@ -116,6 +116,7 @@ const defs = [
   { key: 'stickDeadzone', label: 'Stick-dødzone', group: 'Styring', min: 0, max: 0.5, step: 0.01, value: 0.18 },
   { key: 'knightRadius', label: 'Ridderens bredde (m)', group: 'Krop', min: 0.2, max: 1, step: 0.05, value: 0.55 },
   { key: 'stepLength', label: 'Skridtlængde (m)', group: 'Krop', min: 0.3, max: 2, step: 0.05, value: 0.85 },
+  { key: 'moveRange', label: 'Kort: bevægelsespoint pr. tur', group: 'Kortet', min: 2, max: 15, step: 1, value: 6 },
   { key: 'arenaHalfWidth', label: 'Banens halve bredde (m)', group: 'Kamera', min: 3, max: 20, step: 0.5, value: 8 },
   { key: 'arenaHalfDepth', label: 'Banens halve dybde (m)', group: 'Kamera', min: 0.5, max: 8, step: 0.25, value: 2.5 },
   { key: 'camMinWidth', label: 'Mindste udsnit (m)', group: 'Kamera', min: 3, max: 20, step: 0.25, value: 7.5 },
