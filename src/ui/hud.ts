@@ -91,7 +91,7 @@ export class Hud {
       } else {
         const h = helpFor(device);
         c.device.textContent = deviceLabel(device) + (inRound ? '' : ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}`);
-        c.help.innerHTML = `<b>${h.move}</b> går · hold <b>${h.fire}</b> + retning: ↑ hug · → sving · ↘ udfald · ↗ stik · ↙ blok · ↓ undvig · ↖ kniv · ← bagud`;
+        c.help.innerHTML = `<b>${h.move}</b> går · <b>${h.fire}</b> sving · + retning: ↑ hug · ↘ udfald · ↗ stik · ↙ blok · ↓ undvig · ↖ kniv · ← bagud`;
       }
     });
   }

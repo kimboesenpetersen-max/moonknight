@@ -72,6 +72,8 @@ export interface Fighter {
   /** Klassisk styring: retningen og hvor længe den har ligget fast (så skrå taster når at "lande"). */
   aimMove: ClassicMove | null;
   aimTime: number;
+  /** Klassisk styring: der er allerede sket noget, mens knappen har været holdt. */
+  didAct: boolean;
   /** Hvem der lagde ham ned eller dræbte ham. */
   killedBy: number | null;
   causeOfDeath: string;
@@ -106,7 +108,7 @@ export function makeFighter(id: number, name: string, mods: KnightMods, x: numbe
     hp: maxHp, maxHp, stamina: maxStamina, maxStamina, exhausted: false,
     state: 'ready', stateTime: 0, stateDur: 0, attack: null, height: 0,
     blocking: false, blockTime: Infinity, riposteTimer: 0, regenDelay: 0,
-    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 }, latch: null, knives: t.knives, aimMove: null, aimTime: 0,
+    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 }, latch: null, knives: t.knives, aimMove: null, aimTime: 0, didAct: false,
     killedBy: null, causeOfDeath: '',
   };
 }
@@ -202,7 +204,7 @@ function startAttack(f: Fighter, kind: AttackKind, t: Tuning, events: CombatEven
  * Klassisk styring som originalen: hold fire-knappen inde + retning = kampbevægelse
  * (set fra ridderen, så "frem" er mod modstanderen):
  *   ↖ kast kniv    ↑ hug oppefra   ↗ opadgående stik
- *   ← bagudstik    (ingen) garde   → sving
+ *   ← bagudstik    (ingen) sving   → sving
  *   ↙ blok/parade  ↓ undvig        ↘ udfald
  */
 export function classicMove(fwd: number, up: number): ClassicMove {
@@ -258,8 +260,16 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
 function applyClassic(f: Fighter, c: Controls, t: Tuning, events: CombatEvent[]): void {
   const fire = c.held.attack;
   if (!fire) {
+    // Et kort tryk på knappen uden retning er et sving (som originalen).
+    const tap = f.aimMove === 'guard' && !f.didAct && f.state === 'ready' && !f.lost.swordArm;
     f.latch = null;
     f.aimMove = null;
+    f.didAct = false;
+    if (tap) {
+      f.height = 0;
+      startAttack(f, f.riposteTimer > 0 ? 'riposte' : 'hug', t, events);
+      return;
+    }
     f.blocking = false;
     f.blockTime = Infinity;
     f.height = 0;
@@ -281,12 +291,22 @@ function applyClassic(f: Fighter, c: Controls, t: Tuning, events: CombatEvent[])
   f.blocking = wantBlock;
   if (move !== f.latch && (f.latch === 'dodge' || f.latch === 'knife')) f.latch = null;
 
-  if (f.state !== 'ready' || move === 'guard' || move === 'block') return;
+  if (move === 'block') f.didAct = true;
+  if (f.state !== 'ready' || move === 'block') return;
+  // Knappen holdt uden retning: sving efter et øjeblik (og igen, så længe man holder).
+  if (move === 'guard') {
+    if (f.aimTime < t.neutralSwingDelay || f.lost.swordArm) return;
+    f.didAct = true;
+    f.height = 0;
+    startAttack(f, f.riposteTimer > 0 ? 'riposte' : 'hug', t, events);
+    return;
+  }
   // Vent et øjeblik, så en skrå retning på tastaturet når at lande (A så S er ↙, ikke ←).
   if (f.aimTime < t.aimSettle) return;
   // Undvig og kniv kræver en ny bevægelse; angreb gentages, så længe man holder.
   if ((move === 'dodge' || move === 'knife') && f.latch === move) return;
   f.latch = move;
+  f.didAct = true;
   if (move === 'dodge') return startDodge(f, 0, -1, t, events);
   if (f.lost.swordArm) return;
   if (move === 'knife') {

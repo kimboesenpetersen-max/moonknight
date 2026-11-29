@@ -244,7 +244,7 @@ describe('én knap + retning (som originalen)', () => {
     expect(classicMove(-1, -1)).toBe('block');
     expect(classicMove(0, -1)).toBe('dodge');
     expect(classicMove(1, -1)).toBe('lunge');
-    expect(classicMove(0, 0)).toBe('guard');
+    expect(classicMove(0, 0)).toBe('guard'); // knappen alene: sving (se nedenfor)
   });
 
   const firstSwing = (x: number, y: number) => {
@@ -293,8 +293,30 @@ describe('én knap + retning (som originalen)', () => {
   it('man går ikke, mens man holder knappen', () => {
     const t = T();
     const { a, b } = duel(t);
-    run([a, b], t, 0.3, (f) => (f === a ? kb(true, 0, 0) : undefined));
+    run([a, b], t, 0.1, (f) => (f === a ? kb(true, -1, -1) : undefined));
     expect(a.body.x).toBeCloseTo(0, 2);
+  });
+  it('et kort tryk på knappen alene er et sving', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const ev = run([a, b], t, 0.8, (f, i) => (f === a ? kb(i < 5) : undefined));
+    expect(ev.find((e) => e.type === 'swing')).toMatchObject({ f: 1, kind: 'hug', height: 0 });
+  });
+  it('knappen holdt alene svinger efter et øjeblik og bliver ved', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.x = 9;
+    const ev = run([a, b], t, 3, (f) => (f === a ? kb(true) : undefined));
+    expect(types(ev).filter((x) => x === 'swing').length).toBeGreaterThanOrEqual(2);
+  });
+  it('knap holdt, så retning: retningen vinder (hug oppefra), og slip giver ikke et ekstra sving', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.x = 9;
+    const ev = run([a, b], t, 2, (f, i) => (f === a ? (i < 6 ? kb(true) : i < 30 ? kb(true, 0, 1) : kb(false)) : undefined));
+    const swings = ev.filter((e) => e.type === 'swing');
+    expect(swings).toHaveLength(1);
+    expect(swings[0]).toMatchObject({ height: 1 });
   });
   it('knap + skråt ned tilbage er blok, og den tager et sving', () => {
     const t = T();

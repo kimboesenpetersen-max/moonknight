@@ -14,7 +14,7 @@ Styringen er som i originalen: **én knap**. Uden den går man; med den inde afg
 | | | |
 |---|---|---|
 | ↖ Kast kniv | ↑ Hug oppefra | ↗ Opadgående stik |
-| ← Bagudstik | (knappen alene) garde | → Sving |
+| ← Bagudstik | ⚔ Knappen alene: sving | → Sving |
 | ↙ Blok / parade | ↓ Undvig | ↘ Udfald |
 
 | | Controller | Tastatur venstre | Tastatur højre |

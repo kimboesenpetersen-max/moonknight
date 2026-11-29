@@ -112,6 +112,7 @@ const defs = [
 
   // Styring, krop og kamera
   { key: 'aimSettle', label: 'Retning skal ligge fast i (s)', group: 'Styring', min: 0, max: 0.2, step: 0.01, value: 0.06 },
+  { key: 'neutralSwingDelay', label: 'Knappen holdt alene: sving efter (s)', group: 'Styring', min: 0, max: 0.5, step: 0.01, value: 0.15 },
   { key: 'stickDeadzone', label: 'Stick-dødzone', group: 'Styring', min: 0, max: 0.5, step: 0.01, value: 0.18 },
   { key: 'knightRadius', label: 'Ridderens bredde (m)', group: 'Krop', min: 0.2, max: 1, step: 0.05, value: 0.55 },
   { key: 'stepLength', label: 'Skridtlængde (m)', group: 'Krop', min: 0.3, max: 2, step: 0.05, value: 0.85 },

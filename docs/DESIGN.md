@@ -104,7 +104,7 @@ Kampstyring (Kims valg, som originalen): **én knap**. Uden den går man; med de
 | | | |
 |---|---|---|
 | ↖ Kast kniv | ↑ Hug oppefra (kan ikke blokeres) | ↗ Opadgående stik |
-| ← Bagudstik | (knappen alene) garde | → Sving |
+| ← Bagudstik | ⚔ Knappen alene: sving | → Sving |
 | ↙ Blok / parade (skulder og ned) | ↓ Undvig | ↘ Udfald |
 
 Knappen er X på controlleren og Shift på tastaturet (venstre Shift + WASD, højre Shift + pile).
