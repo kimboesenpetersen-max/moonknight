@@ -19,13 +19,13 @@ Kort (på tur) → Begivenhed (monster / skat / by / anden spiller) → Kamp (re
 
 ### 3.1 Kortet (turbaseret)
 - Verden: **Askeriget**, et dødt kongerige delt i regioner: Brændte Marker, Grenskov, Sortmosen, Knogleklipperne, Ruinmarken og Den Blege Dal med Måne-alteret.
-- Kortet er et net af felter, tegnet i 2D oppefra som et gammelt landkort, nyt for hvert spil. Regionernes farlighed blandes hver gang.
-- Ingen terning (Kims valg: terningen giver unødig irritation). Hver tur har man et fast antal bevægelsespoint (6), og terrænet koster: åbent land 1, tyk skov/sump/vadested 2, bjerge 3. Man kan blive stående og hvile.
-- Feltyper:
+- Kortet er ét sammenhængende, malet landskab set oppefra (som originalen), nyt for hvert spil, og hele riget ses på én skærm. Ingen felter: ridderen går frit (Kims valg).
+- Ingen terning. Hver tur har en rejsemåler, der rækker cirka fra ét sted til det næste. Tungt terræn (skov, sump, vand, bjerge) gør, at man kommer kortere; veje rækker længere. Knappen slår lejr.
+- Steder (man går ind ved at gå hen til dem):
   - **Hule/ruin**: monsterkamp og skat bagefter. Bliver tom, når den er plyndret.
   - **By**: smed (våben/rustning), krambod (potions, fakler), kro (hel/genoplive), træner (XP → stats).
   - **Vejkro/helligdom**: lille bonus eller tilfældig begivenhed.
-  - **Vildmark**: chance for vandrende monstre.
+  - **Ude i landet**: chance for overfald, størst i de farlige regioner.
 - Hver ridder starter i sin egen borg i et hjørne af kortet.
 
 ### 3.2 Blodmånen og Månehjertet

@@ -4,7 +4,7 @@ import { HELP } from '../data/controls';
 import { deviceLabel, type DeviceId } from '../core/input';
 import { AI_KNIGHT, KNIGHTS, type KnightDef } from '../data/knights';
 import { MOON_NAMES } from '../world/adventure';
-import { pathCost, TERRAIN_NAME } from '../world/mapgen';
+import { regionAt, terrainAt, TERRAIN_NAME } from '../world/mapgen';
 
 
 import { AI_SLOT, type Combatant } from '../combat/match';
@@ -115,7 +115,7 @@ export class Hud {
         const queued = this.game.mode === 'lab' && !inRound;
         c.device.textContent = deviceLabel(device) + (queued ? ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}` : '');
         c.help.innerHTML = this.game.mode === 'map'
-          ? `<b>${h.move}</b> vælg felt · <b>${h.fire}</b> gå (alle kan styre den, der har tur)`
+          ? `<b>${h.move}</b> gå · <b>${h.fire}</b> slå lejr (alle kan styre den, der har tur)`
           : `<b>${h.move}</b> går · <b>${h.fire}</b> sving · + retning: ↑ hug · ↘ udfald · ↗ stik · ↙ blok · ↓ undvig · ↖ kniv · ← bagud`;
       }
     });
@@ -219,31 +219,26 @@ export class Hud {
     const h = adv.current;
     const moon = MOON_NAMES[adv.moon];
     let hint = '';
-    if (adv.phase === 'choose') hint = `Vælg felt med retning (${adv.points} bevægelsespoint), og tryk på knappen`;
-    else if (adv.phase === 'moving') hint = 'Drager af sted …';
-    else if (adv.phase === 'fight' && adv.fight) {
+    const r = regionAt(adv.map, h.x, h.y);
+    const where = `${r.name} ${'☠'.repeat(r.danger)} · ${TERRAIN_NAME[terrainAt(adv.map, h.x, h.y)]}`;
+    if (adv.phase === 'walk') {
+      const pct = Math.max(0, adv.left / adv.budget), n = Math.round(pct * 10);
+      hint = `Rejse ${'▰'.repeat(n)}${'▱'.repeat(10 - n)} · Gå med stick/taster · knappen = slå lejr · ${where}`;
+    } else if (adv.phase === 'fight' && adv.fight) {
       const foe = adv.fight.foe.kind === 'hero' ? KNIGHTS[adv.fight.foe.slot].name : adv.fight.foe.name;
       hint = `${h.name} møder ${foe}!`;
-    }
-    const sel = adv.phase === 'choose' && adv.selected >= 0 ? adv.node(adv.selected) : null;
-    let where = '';
-    if (sel && sel.id === h.node) where = ' · Bliv her og hvil';
-    else if (sel) {
-      const cost = pathCost(adv.map, adv.options.get(sel.id) ?? []);
-      where = ` · ${sel.kind === 'wild' ? adv.map.regions[sel.region].name : sel.name} (${TERRAIN_NAME[sel.terrain]}, ${cost} point)`;
     }
     this.mapbar.innerHTML = '';
     const top = el('div', 'mapbar-top');
     const who = el('b', undefined, `${h.name}s tur`);
     who.style.color = KNIGHTS[h.slot].css;
     top.append(who, el('span', undefined, ` · Runde ${adv.round} · `), el('span', adv.bloodMoon ? 'blood' : undefined, moon));
-    this.mapbar.append(top, el('div', 'mapbar-hint', hint + where));
+    this.mapbar.append(top, el('div', 'mapbar-hint', hint));
     this.log.innerHTML = '';
     for (const line of adv.log.slice(-5)) this.log.append(el('div', undefined, line));
-    // Logbogen står i margenen til venstre for kortet.
-    const mv = this.game.mapView;
-    this.log.style.maxWidth = `${Math.max(140, mv.ox - 28)}px`;
-    this.log.style.top = `${Math.max(80, mv.oy + 50)}px`;
+    // Logbogen står øverst til venstre oven på kortet.
+    this.log.style.maxWidth = 'min(26em, 34vw)';
+    this.log.style.top = '84px';
   }
 
   toast(text: string, color?: string): void {

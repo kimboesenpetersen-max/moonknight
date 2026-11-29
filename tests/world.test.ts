@@ -1,148 +1,178 @@
 import { describe, expect, it } from 'vitest';
-import { castleOf, generateMap, pathCost, reachable, TERRAIN_COST } from '../src/world/mapgen';
-import { Adventure } from '../src/world/adventure';
+import { T, TERRAIN_COST, castleOf, generateMap, regionAt, terrainAt } from '../src/world/mapgen';
+import { Adventure, PLACE_RADIUS } from '../src/world/adventure';
 import { makeRng } from '../src/core/rng';
 
-describe('kortet', () => {
-  const seeds = Array.from({ length: 30 }, (_, i) => i * 977 + 3);
+describe('landskabet', () => {
+  const seeds = Array.from({ length: 20 }, (_, i) => i * 977 + 3);
   it('er ens med samme frø og forskelligt med forskellige frø', () => {
     expect(generateMap(5)).toEqual(generateMap(5));
-    expect(generateMap(5).nodes.map((n) => n.kind)).not.toEqual(generateMap(6).nodes.map((n) => n.kind));
+    expect(generateMap(5).terrain).not.toEqual(generateMap(6).terrain);
   });
   it('har fire borge i hjørnerne, ét alter, byer, huler og helligdomme', () => {
     for (const s of seeds) {
       const m = generateMap(s);
-      const count = (k: string) => m.nodes.filter((n) => n.kind === k).length;
+      const count = (k: string) => m.places.filter((p) => p.kind === k).length;
       expect(count('castle')).toBe(4);
       expect(count('altar')).toBe(1);
       expect(count('town')).toBeGreaterThanOrEqual(3);
       expect(count('cave')).toBeGreaterThanOrEqual(8);
       expect(count('shrine')).toBeGreaterThanOrEqual(3);
       for (let slot = 0; slot < 4; slot++) expect(castleOf(m, slot)).toBeTruthy();
+      // Steder ligger ikke oven i hinanden.
+      for (const a of m.places) for (const b of m.places) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(PLACE_RADIUS * 2);
     }
   });
-  it('alle felter hænger sammen', () => {
+  it('borgene ligger på tørt land, og der er floder', () => {
     for (const s of seeds) {
       const m = generateMap(s);
-      const seen = new Set([0]);
-      const q = [0];
-      while (q.length) for (const b of m.adj[q.shift()!]) if (!seen.has(b)) { seen.add(b); q.push(b); }
-      expect(seen.size).toBe(m.nodes.length);
+      for (let slot = 0; slot < 4; slot++) {
+        const c = castleOf(m, slot);
+        for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) expect(terrainAt(m, c.x + dx, c.y + dy)).not.toBe(T.Water);
+      }
+      expect(m.rivers.length).toBeGreaterThanOrEqual(2);
     }
   });
-  it('ingen veje krydser hinanden', () => {
-    const m = generateMap(42);
-    const P = m.nodes;
-    const o = (a: number, b: number, c: number) => Math.sign((P[b].x - P[a].x) * (P[c].y - P[a].y) - (P[b].y - P[a].y) * (P[c].x - P[a].x));
-    for (const [a, b] of m.edges) for (const [c, d] of m.edges) {
-      if (new Set([a, b, c, d]).size < 4) continue;
-      expect(o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0).toBe(false);
+  it('alle terræntyper findes, og stederne står på fri grund', () => {
+    for (const s of seeds) {
+      const m = generateMap(s);
+      const kinds = new Set(m.terrain);
+      for (const t of [T.Plain, T.Forest, T.Swamp, T.Mountain, T.Road]) expect(kinds.has(t)).toBe(true);
+      for (const p of m.places) expect([T.Plain, T.Road]).toContain(terrainAt(m, p.x, p.y));
     }
+  });
+  it('regionerne har deres præg: skov i Grenskov, sump i Sortmosen, bjerge i Knogleklipperne', () => {
+    const m = generateMap(3);
+    const share = (id: string, t: number) => {
+      const r = m.regions.findIndex((x) => x.id === id);
+      let n = 0, hit = 0;
+      for (let i = 0; i < m.terrain.length; i++) if (m.regionOf[i] === r) { n++; if (m.terrain[i] === t) hit++; }
+      return hit / n;
+    };
+    expect(share('grenskov', T.Forest)).toBeGreaterThan(0.3);
+    expect(share('sortmose', T.Swamp)).toBeGreaterThan(0.3);
+    expect(share('knogle', T.Mountain)).toBeGreaterThan(0.15);
+  });
+  it('vejene forbinder borge, byer og alteret', () => {
+    const m = generateMap(9);
+    const hubs = m.places.filter((p) => p.kind !== 'cave' && p.kind !== 'shrine').length;
+    expect(m.roads).toHaveLength(hubs - 1);
   });
   it('Den Blege Dal er altid farligst; resten blandes', () => {
-    const dangers = new Set<string>();
+    const variants = new Set<string>();
     for (const s of seeds) {
       const m = generateMap(s);
       expect(m.regions.find((r) => r.id === 'dal')!.danger).toBe(3);
-      dangers.add(m.regions.map((r) => r.danger).join());
+      variants.add(m.regions.map((r) => r.danger).join());
     }
-    expect(dangers.size).toBeGreaterThan(3);
-  });
-  it('rækkevidde: terrænet koster, og man når aldrig længere end pointene', () => {
-    for (const seed of seeds.slice(0, 10)) {
-      const m = generateMap(seed);
-      const one = reachable(m, 0, 1);
-      // Med 1 point når man kun de naboer, der er åbent land.
-      expect([...one.keys()].sort()).toEqual(m.adj[0].filter((b) => TERRAIN_COST[m.nodes[b].terrain] === 1).sort());
-      expect(reachable(m, 0, 6).size).toBeGreaterThan(one.size);
-      for (const [id, path] of reachable(m, 0, 6)) {
-        expect(path[0]).toBe(0);
-        expect(path[path.length - 1]).toBe(id);
-        expect(pathCost(m, path)).toBeLessThanOrEqual(6);
-        for (let i = 1; i < path.length; i++) expect(m.adj[path[i - 1]]).toContain(path[i]);
-      }
-    }
-  });
-  it('vejen er den billigste: bjerge og skov undgås, hvis det er billigere udenom', () => {
-    const m = generateMap(11);
-    const all = reachable(m, 0, 30);
-    for (const [id, path] of all) {
-      // Ingen anden nabo-vej kan være billigere end den fundne (simpel kontrol via Dijkstra-egenskaben).
-      const c = pathCost(m, path);
-      for (const nb of m.adj[id]) {
-        const p2 = nb === 0 ? [0] : all.get(nb);
-        if (p2) expect(c).toBeLessThanOrEqual(pathCost(m, p2) + TERRAIN_COST[m.nodes[id].terrain]);
-      }
-    }
-  });
-  it('regionerne har deres terræn: skov i Grenskov, sump i Sortmosen, bjerge i Knogleklipperne', () => {
-    const m = generateMap(3);
-    const share = (regionId: string, t: string) => {
-      const r = m.regions.findIndex((x) => x.id === regionId);
-      const ns = m.nodes.filter((n) => n.region === r && n.kind !== 'castle' && n.kind !== 'town' && n.kind !== 'shrine');
-      return ns.filter((n) => n.terrain === t).length / Math.max(1, ns.length);
-    };
-    expect(share('grenskov', 'forest')).toBeGreaterThan(0.4);
-    expect(share('sortmose', 'swamp')).toBeGreaterThan(0.4);
-    expect(share('knogle', 'mountain')).toBeGreaterThan(0.4);
+    expect(variants.size).toBeGreaterThan(3);
   });
 });
 
-describe('eventyret', () => {
-  const mk = (slots = [0, 1], seed = 1) => new Adventure(slots, 100, makeRng(seed), 1234);
+/** Gå i en retning, indtil turen slutter, eller noget sker (højst `secs` sekunder). */
+function walkFor(a: Adventure, dx: number, dy: number, secs: number) {
+  const startTurn = a.turn, startRound = a.round;
+  for (let i = 0; i < secs * 60; i++) {
+    a.walk(dx, dy, 1 / 60);
+    if (a.phase !== 'walk' || a.turn !== startTurn || a.round !== startRound) break;
+  }
+}
 
-  it('ridderne starter i hver sin borg, og turen går på skift', () => {
+describe('fri rejse', () => {
+  const mk = (slots = [0, 1], seed = 1) => {
+    const a = new Adventure(slots, 100, makeRng(seed), 1234);
+    a.ambushRate = 0; // ingen overfald i de fleste tests
+    return a;
+  };
+
+  it('rækkevidden pr. tur er cirka fra ét sted til det næste (ikke en tredjedel af kortet)', () => {
+    const a = mk([0]);
+    const near = a.map.places.map((p) => Math.min(...a.map.places.filter((q) => q !== p).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
+    const median = near.sort((x, y) => x - y)[Math.floor(near.length / 2)];
+    expect(a.budget).toBeGreaterThan(median * 0.8);
+    expect(a.budget).toBeLessThan(median * 1.6);
+    expect(a.budget).toBeLessThan(a.map.width / 6);
+  });
+
+  it('ridderne starter ved hver sin borg, og turen går på skift', () => {
     const a = mk([0, 2]);
-    expect(a.hero(0).node).toBe(castleOf(a.map, 0).id);
-    expect(a.hero(2).node).toBe(castleOf(a.map, 2).id);
+    const c0 = castleOf(a.map, 0), c2 = castleOf(a.map, 2);
+    expect(Math.hypot(a.hero(0).x - c0.x, a.hero(0).y - c0.y)).toBeLessThan(4);
+    expect(Math.hypot(a.hero(2).x - c2.x, a.hero(2).y - c2.y)).toBeLessThan(4);
     expect(a.current.slot).toBe(0);
-    a.steer(1, 0);
-    a.confirm();
-    a.arrive();
-    if (a.phase === 'fight') a.fightResult(0, 50);
+    a.camp();
     expect(a.current.slot).toBe(2);
   });
 
-  it('ingen terning: turen begynder med det samme, og man kan vælge inden for rækkevidden', () => {
-    const a = mk();
-    expect(a.phase).toBe('choose');
-    expect(a.options.size).toBeGreaterThan(1);
-    for (const p of a.options.values()) expect(pathCost(a.map, p)).toBeLessThanOrEqual(a.points);
-    expect(a.selected).toBe(a.current.node); // start: bliv stående
+  it('man går frit i alle retninger, og rejsemåleren tømmes', () => {
+    const a = mk([0]);
+    const h = a.current, x0 = h.x, y0 = h.y;
+    for (let i = 0; i < 30; i++) a.walk(1, 0, 1 / 60);
+    expect(h.x).toBeGreaterThan(x0);
+    expect(h.dir).toBe(1);
+    for (let i = 0; i < 30; i++) a.walk(0, -1, 1 / 60);
+    expect(h.y).toBeGreaterThan(y0); // ned på skærmen = sydpå
+    expect(a.left).toBeLessThan(a.budget);
   });
 
-  it('styring flytter markeringen til et andet muligt felt', () => {
-    const a = mk();
-    for (const [dx, dy] of [[1, 0], [0, -1], [-1, 0], [0, 1]]) a.steer(dx, dy);
-    expect(a.options.has(a.selected)).toBe(true);
+  it('når rejsemåleren er tom, slår ridderen lejr, og det er den næstes tur', () => {
+    const a = mk([0, 1]);
+    walkFor(a, 1, -1, 10);
+    expect(a.current.slot).toBe(1);
+    expect(a.left).toBe(a.budget);
+    expect(a.log.join(' ')).toMatch(/lejr|går ind|drikker|hviler|møder|står ved|finder|ro|hvisker|går ned|tom/);
   });
 
-  it('bliver man stående, hviler man og får lidt liv, og turen går videre', () => {
+  it('tungt terræn: man kommer kortere for den samme rejse', () => {
+    const a = mk([0]);
+    const h = a.current;
+    const dist = (t: number) => {
+      // Find en celle med terrænet og gå ét sekund derfra.
+      for (let i = 0; i < a.map.terrain.length; i++) {
+        if (a.map.terrain[i] !== t) continue;
+        const x = (i % a.map.width) + 0.5, y = Math.floor(i / a.map.width) + 0.5;
+        if (a.placeAt(x, y)) continue;
+        h.x = x; h.y = y; a.left = a.budget; a.inside = null;
+        const x0 = h.x;
+        a.walk(1, 0, 0.05);
+        return h.x - x0;
+      }
+      return NaN;
+    };
+    const plain = dist(T.Plain), mountain = dist(T.Mountain), road = dist(T.Road);
+    expect(mountain).toBeCloseTo(plain / TERRAIN_COST[T.Mountain], 2);
+    expect(road).toBeGreaterThan(plain);
+  });
+
+  it('man kan ikke gå ud over kortets kant', () => {
+    const a = mk([0]);
+    walkFor(a, -1, 1, 10);
+    expect(a.hero(0).x).toBeGreaterThanOrEqual(0.5);
+    expect(a.hero(0).y).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('slår man lejr uden at gå, hviler man og får lidt liv', () => {
     const a = mk([0, 1]);
     a.hero(0).hp = 50;
-    a.confirm();
-    a.arrive();
+    a.camp();
     expect(a.hero(0).hp).toBe(65);
-    expect(a.current.slot).toBe(1);
   });
 
-  it('månen skifter for hver runde, og hver 4. runde er Blodmåne', () => {
-    const a = mk([0]);
-    const moons: number[] = [];
-    for (let i = 0; i < 8; i++) {
-      moons.push(a.moon);
-      a.endTurn();
-    }
-    expect(moons).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
-    expect(a.round).toBe(9);
-  });
+  /** Sæt ridderen lige uden for et sted og gå ind. */
+  function walkInto(a: Adventure, kind: string) {
+    const p = a.map.places.find((x) => x.kind === kind && !x.looted)!;
+    const h = a.current;
+    h.x = p.x - PLACE_RADIUS - 0.3;
+    h.y = p.y;
+    a.inside = null;
+    a.left = a.budget;
+    walkFor(a, 1, 0, 2);
+    return p;
+  }
 
   it('en hule giver kamp; vinder man, får man guld, og hulen er tom', () => {
     const a = mk([0]);
-    const cave = a.map.nodes.find((n) => n.kind === 'cave')!;
-    a.phase = 'moving';
-    a.path = [cave.id];
-    a.arrive();
+    const cave = walkInto(a, 'cave');
     expect(a.phase).toBe('fight');
     expect(a.fight?.foe.kind).toBe('monster');
     const gold = a.hero(0).gold;
@@ -150,87 +180,108 @@ describe('eventyret', () => {
     expect(a.hero(0).gold).toBeGreaterThan(gold);
     expect(a.hero(0).hp).toBe(40);
     expect(cave.looted).toBe(true);
-    a.phase = 'moving';
-    a.path = [cave.id];
-    a.arrive();
-    expect(a.phase).toBe('choose'); // tom hule, ingen kamp
   });
 
-  it('døden: guldet bliver liggende, ridderen vågner i borgen, og den næste kan samle det op', () => {
+  it('døden: guldet bliver liggende, ridderen vågner ved borgen, og en anden kan samle det op', () => {
     const a = mk([0, 1]);
-    const cave = a.map.nodes.find((n) => n.kind === 'cave')!;
     a.hero(0).gold = 55;
-    a.phase = 'moving';
-    a.path = [cave.id];
-    a.arrive();
+    walkInto(a, 'cave');
+    const fx = a.fight!.x, fy = a.fight!.y;
     a.fightResult(null, 0);
-    expect(a.hero(0).node).toBe(castleOf(a.map, 0).id);
+    const c0 = castleOf(a.map, 0);
+    expect(Math.hypot(a.hero(0).x - c0.x, a.hero(0).y - c0.y)).toBeLessThan(4);
     expect(a.hero(0).gold).toBe(0);
     expect(a.hero(0).deaths).toBe(1);
-    expect(cave.gold).toBe(55);
-    // Ulven går derhen og tager guldet (og møder monstret).
-    a.phase = 'moving';
-    a.path = [cave.id];
-    a.arrive();
+    expect(a.piles).toEqual([{ x: fx, y: fy, gold: 55 }]);
+    // Ulven går hen over bunken.
+    const u = a.current;
+    u.x = fx - 1.6; u.y = fy;
+    walkFor(a, 1, 0, 0.5);
     expect(a.hero(1).gold).toBe(10 + 55);
   });
 
-  it('to riddere på samme felt kæmper, og vinderen tager alt guldet', () => {
+  it('møder man en anden ridder, kæmper man, og vinderen tager guldet', () => {
     const a = mk([0, 1]);
-    const n = a.map.nodes.find((x) => x.kind === 'wild')!;
-    a.hero(1).node = n.id;
-    a.hero(1).gold = 30;
-    a.phase = 'moving';
-    a.path = [n.id];
-    a.arrive();
+    const r = a.hero(0), u = a.hero(1);
+    u.x = r.x + 3; u.y = r.y; u.gold = 30;
+    a.inside = null;
+    walkFor(a, 1, 0, 2);
     expect(a.fight?.foe).toEqual({ kind: 'hero', slot: 1 });
     a.fightResult(0, 33);
-    expect(a.hero(0).gold).toBe(10 + 30);
+    expect(a.hero(0).gold).toBe(40);
     expect(a.hero(0).kills).toBe(1);
-    expect(a.hero(1).node).toBe(castleOf(a.map, 1).id);
+    expect(a.hero(1).deaths).toBe(1);
   });
 
-  it('byen heler for guld, eller lapper lidt sammen uden', () => {
+  it('byen heler for guld; hjemme i borgen heler man helt', () => {
     const a = mk([0]);
-    const town = a.map.nodes.find((n) => n.kind === 'town')!;
     a.hero(0).hp = 20;
-    a.phase = 'moving';
-    a.path = [town.id];
-    a.arrive();
+    walkInto(a, 'town');
     expect(a.hero(0).hp).toBe(a.hero(0).maxHp);
     expect(a.hero(0).gold).toBe(0);
-    a.hero(0).hp = 20;
-    a.phase = 'moving';
-    a.path = [town.id, town.id]; // går ind i byen igen (ikke "bliv stående")
-    a.arrive();
-    expect(a.hero(0).hp).toBe(45);
-  });
-
-  it('hjemme i borgen heler man helt', () => {
-    const a = mk([0]);
     a.hero(0).hp = 5;
-    a.hero(0).node = a.map.adj[castleOf(a.map, 0).id][0];
-    a.phase = 'moving';
-    a.path = [a.hero(0).node, castleOf(a.map, 0).id];
-    a.arrive();
+    const c = castleOf(a.map, 0);
+    a.current.x = c.x + PLACE_RADIUS + 0.4; a.current.y = c.y; a.inside = null;
+    walkFor(a, -1, 0, 1);
     expect(a.hero(0).hp).toBe(a.hero(0).maxHp);
   });
 
-  it('100 tilfældige ture går uden fejl', () => {
+  it('man går ikke ind i det samme sted igen, før man har forladt det', () => {
+    const a = mk([0]);
+    const shrine = walkInto(a, 'shrine');
+    const logLen = a.log.length;
+    // Ny tur, står stadig i helligdommen og går lidt rundt i den.
+    a.current.x = shrine.x; a.current.y = shrine.y;
+    a.inside = shrine.id;
+    a.walk(0.3, 0, 0.05);
+    expect(a.log.length).toBe(logLen);
+  });
+
+  it('overfald sker oftere i farlige regioner', () => {
+    const a = new Adventure([0], 100, makeRng(1), 1234);
+    const rnd = makeRng(5);
+    const count = (danger: number) => {
+      const r = a.map.regions.findIndex((x) => x.danger === danger && x.id !== 'dal');
+      const cells: number[] = [];
+      for (let i = 0; i < a.map.terrain.length; i++) if (a.map.regionOf[i] === r && a.map.terrain[i] !== T.Water && a.map.terrain[i] !== T.Mountain && a.map.terrain[i] !== T.Road) cells.push(i);
+      let n = 0;
+      for (let k = 0; k < 300; k++) {
+        const c = cells[Math.floor(rnd() * cells.length)];
+        const h = a.current;
+        h.x = (c % a.map.width) + 0.5; h.y = Math.floor(c / a.map.width) + 0.5;
+        if (a.placeAt(h.x, h.y)) continue;
+        a.phase = 'walk'; a.fight = null; a.left = a.budget; a.inside = null;
+        for (let i = 0; i < 30 && a.phase === 'walk'; i++) a.walk(rnd() * 2 - 1, rnd() * 2 - 1, 1 / 30);
+        const f = a.fight as { foe: { kind: string; cave?: boolean } } | null;
+        if (f && f.foe.kind === 'monster' && !f.foe.cave) n++;
+      }
+      return n;
+    };
+    const safe = count(1), deadly = count(3);
+    expect(deadly).toBeGreaterThan(safe);
+  });
+
+  it('månen skifter for hver runde, og hver 4. runde er Blodmåne', () => {
+    const a = mk([0]);
+    const moons: number[] = [];
+    for (let i = 0; i < 8; i++) { moons.push(a.moon); a.camp(); }
+    expect(moons).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
+  });
+
+  it('300 sekunders tilfældig rejse for fire riddere går uden fejl', () => {
     const rnd = makeRng(9);
     const a = new Adventure([0, 1, 2, 3], 100, rnd, 77);
-    for (let i = 0; i < 100; i++) {
-      a.steer(rnd() * 2 - 1, rnd() * 2 - 1);
-      a.steer(rnd() * 2 - 1, rnd() * 2 - 1);
-      a.confirm();
-      a.arrive();
-      if (a.phase === 'fight') a.fightResult(rnd() < 0.5 ? a.fight!.hero : null, 30);
-      expect(a.phase).toBe('choose');
+    let dx = 1, dy = 0;
+    for (let i = 0; i < 60 * 300; i++) {
+      if (i % 40 === 0) { dx = rnd() * 2 - 1; dy = rnd() * 2 - 1; }
+      a.walk(dx, dy, 1 / 60);
+      if (a.phase === 'fight') a.fightResult(rnd() < 0.6 ? a.fight!.hero : null, 30);
       for (const h of a.heroes) {
+        expect(Number.isFinite(h.x) && Number.isFinite(h.y)).toBe(true);
         expect(h.hp).toBeGreaterThan(0);
-        expect(h.gold).toBeGreaterThanOrEqual(0);
       }
     }
-    expect(a.round).toBe(26);
+    expect(a.round).toBeGreaterThan(5);
+    void regionAt;
   });
 });

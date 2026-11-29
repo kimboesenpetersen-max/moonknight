@@ -1,301 +1,365 @@
-// Kortet over Askeriget, set oppefra som et gammelt, mørkt landkort. Alt tegnet i kode.
+// Askeriget set oppefra som et malet landskab. Kameraet følger den ridder, der har tur,
+// og ridderne er små, animerede udgaver af kampfigurerne. Alt tegnet i kode.
 import { makeRng } from '../core/rng';
 import { KNIGHTS } from '../data/knights';
-import type { Adventure } from '../world/adventure';
-import type { MapNode, WorldMap } from '../world/mapgen';
+import type { Adventure, Hero } from '../world/adventure';
+import { T, roadPath, type Place, type WorldMap } from '../world/mapgen';
+import { dampPose, drawKnight, palette, restPose, solve, targetPose, type Joints } from './knight2d';
 
-export interface TokenPos {
-  slot: number;
-  x: number;
-  y: number;
+/** Pixels pr. kortenhed i det forudtegnede landskab. */
+const P = 20;
+const OUT = '#0c0709';
+const NONE = { head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false };
+
+interface Walker {
+  joints: Joints;
+  phase: number;
+  lastX: number;
+  lastY: number;
+  speed: number;
 }
 
-const OUT = '#0c0709';
-
 export class MapView {
-  private bg: HTMLCanvasElement | null = null;
-  private bgKey = '';
-  /** Kortets placering på skærmen. */
-  ox = 0;
-  oy = 0;
-  s = 10;
+  private land: HTMLCanvasElement | null = null;
+  private landSeed = -1;
+  private walkers = new Map<number, Walker>();
+  /** Kameraets midte (kortenheder) og zoom (pixels pr. enhed på skærmen). */
+  cx = 0;
+  cy = 0;
+  zoom = 30;
+  /** Sættes af spillet, så ridderne tegnes skarpt på skærme med høj opløsning. */
+  dprScale = 1;
+  private w = 1;
+  private h = 1;
 
   constructor(private ctx: CanvasRenderingContext2D) {}
 
-  layout(w: number, h: number, map: WorldMap, top: number, bottom: number): void {
-    const availH = h - top - bottom;
-    this.s = Math.min((w - 32) / map.width, availH / map.height);
-    this.ox = (w - map.width * this.s) / 2;
-    this.oy = top + (availH - map.height * this.s) / 2;
+  sx(x: number): number {
+    return this.w / 2 + (x - this.cx) * this.zoom;
   }
 
-  px(x: number): number {
-    return this.ox + x * this.s;
+  sy(y: number): number {
+    return this.h / 2 + (y - this.cy) * this.zoom;
   }
 
-  py(y: number): number {
-    return this.oy + y * this.s;
+  /** Hele riget på én skærm (som originalen), med plads til linjen øverst og kortene nederst. */
+  layout(map: WorldMap, w: number, h: number, top: number, bottom: number): void {
+    this.w = w;
+    this.h = h;
+    this.zoom = Math.min((w - 24) / map.width, (h - top - bottom) / map.height);
+    this.cx = map.width / 2;
+    this.cy = map.height / 2 - (top - bottom) / 2 / this.zoom;
   }
 
-  /** Terræn, regioner og veje tegnes én gang og genbruges. */
-  private background(map: WorldMap, w: number, h: number, dpr: number): HTMLCanvasElement {
-    const key = `${map.seed}|${w}|${h}|${dpr}|${this.s}`;
-    if (this.bg && this.bgKey === key) return this.bg;
+  private landscape(map: WorldMap): HTMLCanvasElement {
+    if (this.land && this.landSeed === map.seed) return this.land;
     const c = document.createElement('canvas');
-    c.width = Math.round(w * dpr);
-    c.height = Math.round(h * dpr);
+    c.width = map.width * P;
+    c.height = map.height * P;
     const g = c.getContext('2d')!;
-    g.scale(dpr, dpr);
-    const rnd = makeRng(map.seed);
-    // Mørk ramme
-    g.fillStyle = '#0d070b';
-    g.fillRect(0, 0, w, h);
-    // Regioner som kantede flader (grove celler farvet efter nærmeste region).
-    const cell = 2;
-    for (let y = 0; y < map.height; y += cell) {
-      for (let x = 0; x < map.width; x += cell) {
-        const cx = x + cell / 2 + (rnd() - 0.5) * 1.6, cy = y + cell / 2 + (rnd() - 0.5) * 1.6;
-        let best = 0, bd = Infinity;
-        map.regions.forEach((r, i) => {
-          const d = Math.hypot((cx - r.x) * 0.9, cy - r.y);
-          if (d < bd) { bd = d; best = i; }
-        });
-        const base = map.regions[best].color;
-        g.fillStyle = shade(base, 0.85 + rnd() * 0.3);
-        g.fillRect(this.px(x), this.py(y), cell * this.s + 0.6, cell * this.s + 0.6);
+    const rnd = makeRng(map.seed + 5);
+    const W = map.width, H = map.height;
+    const tAt = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : map.terrain[y * W + x]);
+    // Grundmaling pr. celle.
+    const BASE: Record<number, string[]> = {
+      [T.Plain]: ['#4a5a2a', '#526430', '#45562a'],
+      [T.Forest]: ['#16301a', '#1a361d', '#132a16'],
+      [T.Swamp]: ['#2e3d28', '#34442c', '#2a3826'],
+      [T.Water]: ['#2f6f8e', '#327594', '#2b6888'],
+      [T.Mountain]: ['#8a6a4e', '#7e6048', '#94745a'],
+      [T.Road]: ['#6a4e30'],
+      [T.Field]: ['#9a8040', '#7a8a3a', '#a06a38', '#6a7a30', '#b09048'],
+      [T.Desert]: ['#a8743e', '#b07c44', '#9c6c3a'],
+    };
+    // Flodceller males som landet omkring; selve floden tegnes som et blødt vandløb.
+    const riverCell = new Uint8Array(W * H);
+    for (const line of map.rivers) for (const p of line) riverCell[Math.floor(p.y) * W + Math.floor(p.x)] = 1;
+    const landAround = (x: number, y: number) => {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
+        const n = tAt(x + dx, y + dy);
+        if (n !== T.Water && n !== -1) return n;
+      }
+      return T.Plain;
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const t = riverCell[y * W + x] ? landAround(x, y) : tAt(x, y);
+      const pal = BASE[t];
+      if (t === T.Mountain) {
+        const h = map.elevation[y * W + x];
+        g.fillStyle = shade(h > 0.9 ? '#9c8270' : '#86664c', 0.9 + rnd() * 0.15);
+        g.fillRect(x * P, y * P, P + 1, P + 1);
+        continue;
+      }
+      // Marker: samme farve i lapper på 3x3 celler, så det ligner agre.
+      // Agrene er skæve lapper: forskyd skellene med en jævn bølge.
+      const fx = Math.floor((x + Math.sin(y * 0.7) * 1.3) / 3), fy = Math.floor((y + Math.sin(x * 0.5) * 1.1) / 2.4);
+      const idx = t === T.Field ? Math.abs(fx * 7 + fy * 13) % pal.length : Math.floor(rnd() * pal.length);
+      g.fillStyle = shade(pal[idx], 0.92 + rnd() * 0.16);
+      g.fillRect(x * P, y * P, P + 1, P + 1);
+    }
+    // Relief: skygger og lys fra højdekortet (lyset falder skråt fra øverst til venstre), så
+    // bjerge og bakker ser ud til at rejse sig fra kortet.
+    {
+      const R = 4; // underinddeling pr. celle
+      const sw = W * R, sh = H * R;
+      const shade = document.createElement('canvas');
+      shade.width = sw;
+      shade.height = sh;
+      const sg = shade.getContext('2d')!;
+      const img = sg.createImageData(sw, sh);
+      const el = map.elevation;
+      const hAt = (fx: number, fy: number) => {
+        const x0 = Math.max(0, Math.min(W - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(H - 1, Math.floor(fy)));
+        const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+        const u = Math.max(0, Math.min(1, fx - x0)), v = Math.max(0, Math.min(1, fy - y0));
+        const a = el[y0 * W + x0] + (el[y0 * W + x1] - el[y0 * W + x0]) * u;
+        const b = el[y1 * W + x0] + (el[y1 * W + x1] - el[y1 * W + x0]) * u;
+        return a + (b - a) * v;
+      };
+      for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+        const fx = x / R - 0.5, fy = y / R - 0.5;
+        const gx = hAt(fx + 0.5, fy) - hAt(fx - 0.5, fy), gy = hAt(fx, fy + 0.5) - hAt(fx, fy - 0.5);
+        const lit = -(gx + gy) * 3.2; // positiv = mod lyset
+        const i = (y * sw + x) * 4;
+        if (lit > 0) { img.data[i] = 255; img.data[i + 1] = 235; img.data[i + 2] = 200; img.data[i + 3] = Math.min(110, lit * 255); }
+        else { img.data[i] = 20; img.data[i + 1] = 8; img.data[i + 2] = 24; img.data[i + 3] = Math.min(170, -lit * 300); }
+        // Højt oppe: sne og lys sten.
+        const h = hAt(fx, fy);
+        if (h > 0.95) { img.data[i] = 235; img.data[i + 1] = 230; img.data[i + 2] = 235; img.data[i + 3] = Math.min(200, (h - 0.95) * 900); }
+      }
+      sg.putImageData(img, 0, 0);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(shade, 0, 0, W * P, H * P);
+    }
+    // Ødemark: klitter og prikker
+    for (let i = 0; i < W * H * 3; i++) {
+      const x = rnd() * W, y = rnd() * H, t = tAt(Math.floor(x), Math.floor(y));
+      if (t === T.Desert) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,50,20,0.35)' : 'rgba(230,190,120,0.3)'; g.fillRect(x * P, y * P, 2, 2); }
+      else if (t === T.Plain) { g.fillStyle = rnd() < 0.5 ? 'rgba(20,35,10,0.35)' : 'rgba(150,170,80,0.25)'; g.fillRect(x * P, y * P, 2, 2); }
+    }
+    // Vand: lysere midte, skum langs kanten
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (tAt(x, y) !== T.Water || riverCell[y * W + x]) continue;
+      if (rnd() < 0.4) {
+        g.strokeStyle = 'rgba(200,230,245,0.45)';
+        g.lineWidth = 1.5;
+        const X = x * P + rnd() * P, Y = y * P + rnd() * P;
+        g.beginPath();
+        g.moveTo(X - 4, Y);
+        g.quadraticCurveTo(X, Y - 3, X + 4, Y);
+        g.stroke();
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = tAt(x + dx, y + dy);
+        if ((n !== T.Water || riverCell[(y + dy) * W + x + dx]) && n !== -1) {
+          g.fillStyle = 'rgba(225,240,245,0.75)';
+          g.fillRect(x * P + (dx === 1 ? P - 3 : 0), y * P + (dy === 1 ? P - 3 : 0), dx ? 3 : P, dy ? 3 : P);
+        }
       }
     }
-    // Strukturer pr. region: træer, sten, mose, aske.
-    for (let i = 0; i < 520; i++) {
-      const x = rnd() * map.width, y = rnd() * map.height;
-      let best = 0, bd = Infinity;
-      map.regions.forEach((r, k) => {
-        const d = Math.hypot((x - r.x) * 0.9, y - r.y);
-        if (d < bd) { bd = d; best = k; }
-      });
-      const id = map.regions[best].id;
-      const X = this.px(x), Y = this.py(y), s = this.s;
-      g.globalAlpha = 0.55;
-      if (id === 'grenskov') { g.fillStyle = '#121a10'; tri(g, X, Y, s * 0.6, s * 1.4); }
-      else if (id === 'knogle') { g.fillStyle = '#4a4448'; tri(g, X, Y, s * 0.9, s * 0.9); }
-      else if (id === 'sortmose') { g.fillStyle = '#0e1614'; g.beginPath(); g.ellipse(X, Y, s * 0.8, s * 0.3, 0, 0, Math.PI * 2); g.fill(); }
-      else if (id === 'ruin') { g.fillStyle = '#4a423a'; g.fillRect(X, Y - s * 0.6, s * 0.3, s * 0.6); }
-      else if (id === 'braendte') { g.strokeStyle = '#5a4320'; g.lineWidth = 1; g.beginPath(); g.moveTo(X, Y); g.lineTo(X + s * 0.2, Y - s * 0.5); g.stroke(); }
-      else { g.fillStyle = '#3e3448'; g.fillRect(X, Y, s * 0.25, s * 0.25); }
-      g.globalAlpha = 1;
+    // Floder: lyse, slyngede vandløb med skum langs bredden.
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const line of map.rivers) {
+      for (const [w, col] of [[P * 1.15, 'rgba(225,240,245,0.85)'], [P * 0.85, '#3a86a8'], [P * 0.3, 'rgba(170,215,235,0.6)']] as const) {
+        g.strokeStyle = col;
+        g.lineWidth = w;
+        g.beginPath();
+        line.forEach((p, i) => (i ? g.lineTo(p.x * P, p.y * P) : g.moveTo(p.x * P, p.y * P)));
+        g.stroke();
+      }
     }
     // Veje
-    g.strokeStyle = '#7a5a36';
-    g.lineWidth = Math.max(1.5, this.s * 0.28);
-    g.setLineDash([this.s * 0.7, this.s * 0.45]);
     g.lineCap = 'round';
-    for (const [a, b] of map.edges) {
-      const A = map.nodes[a], B = map.nodes[b];
-      g.beginPath();
-      g.moveTo(this.px(A.x), this.py(A.y));
-      g.lineTo(this.px(B.x), this.py(B.y));
-      g.stroke();
+    g.lineJoin = 'round';
+    for (const [ia, ib] of map.roads) {
+      const pts = roadPath(map.places[ia], map.places[ib], ia);
+      for (const [w, col] of [[P * 0.7, '#3e2a18'], [P * 0.45, '#8a6a44']] as const) {
+        g.strokeStyle = col;
+        g.lineWidth = w;
+        g.beginPath();
+        pts.forEach((p, i) => (i ? g.lineTo(p.x * P, p.y * P) : g.moveTo(p.x * P, p.y * P)));
+        g.stroke();
+      }
     }
-    g.setLineDash([]);
-    // Regionernes navne
+    // Pynt pr. terræn, tegnet oppefra og ned, så det overlapper som et malet kort.
+    const items: { y: number; draw: () => void }[] = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const t = tAt(x, y);
+      if (t === T.Forest) {
+        for (let k = 0; k < 3; k++) {
+          const tx = (x + rnd()) * P, ty = (y + rnd()) * P, s = P * (0.5 + rnd() * 0.35);
+          const dead = rnd() < 0.08;
+          items.push({ y: ty, draw: () => tree(g, tx, ty, s, dead) });
+        }
+      } else if (t === T.Mountain && rnd() < 0.45 && map.elevation[y * W + x] > 0.78) {
+        const X = (x + rnd()) * P, Y = (y + rnd()) * P, s = P * (1.2 + rnd() * 1.1);
+        items.push({ y: Y, draw: () => peak(g, X, Y, s) });
+      } else if (t === T.Swamp) {
+        const X = (x + rnd()) * P, Y = (y + rnd()) * P;
+        const sd = rnd();
+        items.push({ y: Y, draw: () => reeds(g, X, Y, P * 0.55, makeRng(Math.floor(sd * 1e6) + 1)) });
+      } else if (t === T.Plain && rnd() < 0.08) {
+        const X = (x + rnd()) * P, Y = (y + rnd()) * P;
+        items.push({ y: Y, draw: () => tree(g, X, Y, P * 0.5, false) });
+      }
+    }
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) it.draw();
+    // Regionernes navne skrevet svagt i landskabet
     g.textAlign = 'center';
-    g.font = `700 ${Math.max(10, this.s * 1.5)}px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif`;
+    g.font = `700 ${P * 2.2}px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif`;
     for (const r of map.regions) {
-      g.fillStyle = 'rgba(233,220,198,0.22)';
-      g.fillText(r.name.toUpperCase(), this.px(r.x), this.py(r.y + (r.id === 'dal' ? 6 : 0)));
-      g.font = `600 ${Math.max(8, this.s * 0.95)}px system-ui, sans-serif`;
-      g.fillStyle = r.danger === 3 ? 'rgba(220,70,50,0.45)' : r.danger === 2 ? 'rgba(220,160,70,0.4)' : 'rgba(160,200,140,0.35)';
-      g.fillText('☠'.repeat(r.danger), this.px(r.x), this.py(r.y + (r.id === 'dal' ? 6 : 0)) + this.s * 1.3);
-      g.font = `700 ${Math.max(10, this.s * 1.5)}px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif`;
+      g.fillStyle = 'rgba(233,220,198,0.16)';
+      g.fillText(r.name.toUpperCase(), r.x * P, (r.y - 4) * P);
     }
-    // Vignet og kant
-    const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
-    v.addColorStop(0, 'rgba(0,0,0,0)');
-    v.addColorStop(1, 'rgba(0,0,0,0.6)');
-    g.fillStyle = v;
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#5a4320';
-    g.lineWidth = 2;
-    g.strokeRect(this.px(0), this.py(0), map.width * this.s, map.height * this.s);
-    this.bg = c;
-    this.bgKey = key;
+    g.strokeStyle = '#0d070b';
+    g.lineWidth = P;
+    g.strokeRect(0, 0, c.width, c.height);
+    this.land = c;
+    this.landSeed = map.seed;
     return c;
   }
 
-  draw(adv: Adventure, w: number, h: number, dpr: number, time: number, tokens: TokenPos[]): void {
+  draw(adv: Adventure, dpr: number, time: number, dt: number): void {
     const { ctx } = this;
-    const map = adv.map;
+    const map = adv.map, z = this.zoom;
+    this.dprScale = dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.drawImage(this.background(map, w, h, dpr), 0, 0, w, h);
-    const s = this.s;
+    ctx.fillStyle = '#0d070b';
+    ctx.fillRect(0, 0, this.w, this.h);
+    const land = this.landscape(map);
+    const vx = this.cx - this.w / 2 / z, vy = this.cy - this.h / 2 / z;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(land, vx * P, vy * P, (this.w / z) * P, (this.h / z) * P, 0, 0, this.w, this.h);
 
-    // Valgt rute
-    if (adv.phase === 'choose' && adv.options.has(adv.selected)) {
-      const path = adv.options.get(adv.selected)!;
-      ctx.strokeStyle = 'rgba(255,210,120,0.85)';
-      ctx.lineWidth = Math.max(2, s * 0.35);
-      ctx.lineCap = 'round';
+    // Hvor langt den aktive ridder kan nå på åbent land endnu.
+    const cur = adv.current;
+    if (adv.phase === 'walk' && adv.left > 0.3) {
+      ctx.save();
+      ctx.setLineDash([z * 0.5, z * 0.4]);
+      ctx.strokeStyle = 'rgba(255,215,140,0.45)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      path.forEach((id, i) => {
-        const n = map.nodes[id];
-        if (i === 0) ctx.moveTo(this.px(n.x), this.py(n.y));
-        else ctx.lineTo(this.px(n.x), this.py(n.y));
-      });
+      ctx.arc(this.sx(cur.x), this.sy(cur.y), adv.left * z, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
     }
 
-    for (const n of map.nodes) this.drawNode(n, adv, time);
-
-    // Mulige felter og det markerede
-    if (adv.phase === 'choose') {
-      for (const id of adv.options.keys()) {
-        const n = map.nodes[id];
-        const sel = id === adv.selected;
-        ctx.strokeStyle = sel ? '#ffd27a' : 'rgba(255,210,120,0.45)';
-        ctx.lineWidth = sel ? Math.max(2.5, s * 0.35) : Math.max(1.5, s * 0.18);
-        ctx.beginPath();
-        ctx.arc(this.px(n.x), this.py(n.y), s * (sel ? 2.1 + Math.sin(time * 6) * 0.2 : 1.7), 0, Math.PI * 2);
-        ctx.stroke();
-      }
+    // Steder, guld og riddere sorteret oppefra og ned.
+    const items: { y: number; draw: () => void }[] = [];
+    for (const p of map.places) {
+      if (this.sx(p.x) < -200 || this.sx(p.x) > this.w + 200 || this.sy(p.y) < -200 || this.sy(p.y) > this.h + 200) continue;
+      items.push({ y: p.y, draw: () => this.drawPlace(p, adv, time) });
     }
+    for (const pile of adv.piles) items.push({ y: pile.y, draw: () => coins(ctx, this.sx(pile.x), this.sy(pile.y), z * 0.35) });
+    for (const h of adv.heroes) items.push({ y: h.y + 0.01, draw: () => this.drawHero(h, adv, time, dt) });
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) it.draw();
 
-    // Riddernes brikker
-    const byNode = new Map<string, number>();
-    for (const t of tokens) {
-      const key = `${Math.round(t.x * 2)}|${Math.round(t.y * 2)}`;
-      const k = byNode.get(key) ?? 0;
-      byNode.set(key, k + 1);
-      this.drawToken(t, k, adv.current.slot === t.slot, time);
-    }
-    this.drawMoon(adv, w, time);
-    this.drawLegend(adv, w);
+    this.drawMoon(adv, time);
   }
 
-  /** Forklaring: hvad terrænet koster. */
-  private drawLegend(adv: Adventure, w: number): void {
+  private drawPlace(p: Place, adv: Adventure, time: number): void {
     const { ctx } = this;
-    const items: [string, string][] = [['Åbent land', '1'], ['Skov', '2'], ['Sump', '2'], ['Vadested', '2'], ['Bjerge', '3']];
-    const fs = Math.max(10, this.s * 0.95);
-    ctx.font = `600 ${fs}px system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    const x = w - Math.max(130, fs * 10), y0 = this.oy + this.s * 7;
-    ctx.fillStyle = 'rgba(13,7,11,0.7)';
-    ctx.fillRect(x - 8, y0 - fs * 1.4, Math.max(125, fs * 9.5), fs * 1.5 * (items.length + 1) + 6);
-    ctx.fillStyle = 'rgba(233,220,198,0.9)';
-    ctx.fillText(`Bevægelse: ${adv.points} point`, x, y0);
-    items.forEach(([name, c], i) => {
-      ctx.fillStyle = 'rgba(233,220,198,0.7)';
-      ctx.fillText(`${name}: ${c}`, x, y0 + fs * 1.5 * (i + 1));
-    });
-  }
-
-  private drawNode(n: MapNode, adv: Adventure, time: number): void {
-    const { ctx } = this;
-    const X = this.px(n.x), Y = this.py(n.y), s = this.s;
+    const X = this.sx(p.x), Y = this.sy(p.y), s = this.zoom * 0.75;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = OUT;
-    ctx.lineWidth = Math.max(1, s * 0.12);
-    // Fundament
+    ctx.lineWidth = Math.max(1.2, s * 0.1);
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
-    ctx.ellipse(X, Y + s * 0.6, s * 1.3, s * 0.45, 0, 0, Math.PI * 2);
+    ctx.ellipse(X, Y + s * 0.5, s * 1.8, s * 0.6, 0, 0, Math.PI * 2);
     ctx.fill();
-    if (n.kind === 'cave' && n.terrain !== 'plain') this.drawTerrain(n, time, 0.55);
-    switch (n.kind) {
+    switch (p.kind) {
       case 'castle': {
-        const col = KNIGHTS[n.owner!].css;
-        ctx.fillStyle = '#4a4448';
-        rect(ctx, X - s * 1.1, Y - s * 1.2, s * 2.2, s * 1.8);
-        rect(ctx, X - s * 1.4, Y - s * 2.0, s * 0.7, s * 2.6);
-        rect(ctx, X + s * 0.7, Y - s * 2.0, s * 0.7, s * 2.6);
-        ctx.fillStyle = '#1a0f10';
-        rect(ctx, X - s * 0.35, Y - s * 0.2, s * 0.7, s * 0.8);
-        // Fane i ridderens farve
-        ctx.strokeStyle = OUT;
+        const col = KNIGHTS[p.owner!].css;
+        ctx.fillStyle = '#4e484c';
+        box(ctx, X - s * 1.4, Y - s * 1.6, s * 2.8, s * 2.1);
+        box(ctx, X - s * 1.8, Y - s * 2.6, s * 0.9, s * 3.1);
+        box(ctx, X + s * 0.9, Y - s * 2.6, s * 0.9, s * 3.1);
+        for (const tx of [-1.8, 0.9]) for (let i = 0; i < 2; i++) box(ctx, X + (tx + i * 0.55) * s, Y - s * 2.95, s * 0.35, s * 0.35);
+        ctx.fillStyle = '#140b0c';
         ctx.beginPath();
-        ctx.moveTo(X, Y - s * 1.2);
-        ctx.lineTo(X, Y - s * 3.0);
+        ctx.moveTo(X - s * 0.45, Y + s * 0.5);
+        ctx.lineTo(X - s * 0.45, Y - s * 0.3);
+        ctx.quadraticCurveTo(X, Y - s * 0.9, X + s * 0.45, Y - s * 0.3);
+        ctx.lineTo(X + s * 0.45, Y + s * 0.5);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(X, Y - s * 1.6);
+        ctx.lineTo(X, Y - s * 3.8);
         ctx.stroke();
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(X, Y - s * 3.0);
-        ctx.lineTo(X + s * 1.3 + Math.sin(time * 3 + n.id) * s * 0.15, Y - s * 2.6);
-        ctx.lineTo(X, Y - s * 2.2);
+        ctx.moveTo(X, Y - s * 3.8);
+        ctx.lineTo(X + s * 1.6 + Math.sin(time * 3 + p.id) * s * 0.2, Y - s * 3.35);
+        ctx.lineTo(X, Y - s * 2.9);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
         break;
       }
       case 'town': {
-        for (const [dx, dy, k] of [[-0.9, 0.1, 0.9], [0.5, 0.2, 1], [-0.1, -0.5, 1.1]] as const) {
-          const x = X + dx * s, y = Y + dy * s, z = k * s;
-          ctx.fillStyle = '#5a4a3a';
-          rect(ctx, x - z * 0.55, y - z * 0.5, z * 1.1, z * 0.8);
+        for (const [dx, dy, k] of [[-1.2, 0.2, 0.9], [0.8, 0.3, 1], [-0.2, -0.7, 1.15], [1.6, -0.6, 0.8]] as const) {
+          const x = X + dx * s, y = Y + dy * s, q = k * s;
+          ctx.fillStyle = '#5c4b3b';
+          box(ctx, x - q * 0.6, y - q * 0.55, q * 1.2, q * 0.9);
           ctx.fillStyle = '#6a2a1e';
           ctx.beginPath();
-          ctx.moveTo(x - z * 0.7, y - z * 0.45);
-          ctx.lineTo(x, y - z * 1.15);
-          ctx.lineTo(x + z * 0.7, y - z * 0.45);
+          ctx.moveTo(x - q * 0.75, y - q * 0.5);
+          ctx.lineTo(x, y - q * 1.3);
+          ctx.lineTo(x + q * 0.75, y - q * 0.5);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = 'rgba(255,190,90,0.85)';
-          ctx.fillRect(x - z * 0.12, y - z * 0.25, z * 0.22, z * 0.25);
+          ctx.fillStyle = `rgba(255,190,90,${0.7 + 0.2 * Math.sin(time * 3 + dx)})`;
+          ctx.fillRect(x - q * 0.14, y - q * 0.3, q * 0.25, q * 0.28);
         }
         break;
       }
       case 'cave': {
-        ctx.fillStyle = n.looted ? '#3a3438' : '#4a4448';
+        ctx.fillStyle = p.looted ? '#3a3438' : '#4e484c';
         ctx.beginPath();
-        ctx.moveTo(X - s * 1.5, Y + s * 0.5);
-        ctx.lineTo(X - s * 1.0, Y - s * 1.0);
-        ctx.lineTo(X - s * 0.1, Y - s * 1.5);
-        ctx.lineTo(X + s * 1.0, Y - s * 1.1);
-        ctx.lineTo(X + s * 1.5, Y + s * 0.5);
+        ctx.moveTo(X - s * 1.8, Y + s * 0.6);
+        ctx.lineTo(X - s * 1.2, Y - s * 1.2);
+        ctx.lineTo(X - s * 0.1, Y - s * 1.8);
+        ctx.lineTo(X + s * 1.2, Y - s * 1.3);
+        ctx.lineTo(X + s * 1.8, Y + s * 0.6);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#050304';
         ctx.beginPath();
-        ctx.moveTo(X - s * 0.6, Y + s * 0.5);
-        ctx.quadraticCurveTo(X, Y - s * 1.2, X + s * 0.6, Y + s * 0.5);
+        ctx.moveTo(X - s * 0.7, Y + s * 0.6);
+        ctx.quadraticCurveTo(X, Y - s * 1.4, X + s * 0.7, Y + s * 0.6);
         ctx.closePath();
         ctx.fill();
-        if (n.looted) {
-          ctx.strokeStyle = 'rgba(200,180,150,0.6)';
-          ctx.lineWidth = Math.max(1.5, s * 0.2);
-          ctx.beginPath();
-          ctx.moveTo(X - s * 0.5, Y - s * 0.6); ctx.lineTo(X + s * 0.5, Y + s * 0.3);
-          ctx.moveTo(X + s * 0.5, Y - s * 0.6); ctx.lineTo(X - s * 0.5, Y + s * 0.3);
-          ctx.stroke();
-        } else {
-          // To glødende øjne i mørket.
-          ctx.fillStyle = `rgba(255,60,30,${0.5 + 0.4 * Math.sin(time * 2 + n.id)})`;
-          ctx.fillRect(X - s * 0.2, Y - s * 0.1, s * 0.12, s * 0.08);
-          ctx.fillRect(X + s * 0.08, Y - s * 0.1, s * 0.12, s * 0.08);
+        if (!p.looted) {
+          ctx.fillStyle = `rgba(255,60,30,${0.5 + 0.4 * Math.sin(time * 2 + p.id)})`;
+          ctx.fillRect(X - s * 0.25, Y - s * 0.15, s * 0.14, s * 0.09);
+          ctx.fillRect(X + s * 0.1, Y - s * 0.15, s * 0.14, s * 0.09);
         }
         break;
       }
       case 'shrine': {
         ctx.save();
         ctx.shadowColor = 'rgba(140,170,255,0.8)';
-        ctx.shadowBlur = s * (0.8 + 0.4 * Math.sin(time * 2 + n.id));
+        ctx.shadowBlur = s * (1 + 0.5 * Math.sin(time * 2 + p.id));
         ctx.fillStyle = '#6a6470';
         ctx.beginPath();
-        ctx.moveTo(X - s * 0.45, Y + s * 0.5);
-        ctx.lineTo(X - s * 0.35, Y - s * 1.6);
-        ctx.lineTo(X, Y - s * 1.9);
-        ctx.lineTo(X + s * 0.35, Y - s * 1.6);
-        ctx.lineTo(X + s * 0.45, Y + s * 0.5);
+        ctx.moveTo(X - s * 0.5, Y + s * 0.5);
+        ctx.lineTo(X - s * 0.4, Y - s * 2);
+        ctx.lineTo(X, Y - s * 2.4);
+        ctx.lineTo(X + s * 0.4, Y - s * 2);
+        ctx.lineTo(X + s * 0.5, Y + s * 0.5);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(170,200,255,0.8)';
-        ctx.lineWidth = Math.max(1, s * 0.12);
+        ctx.strokeStyle = 'rgba(170,200,255,0.85)';
         ctx.beginPath();
-        ctx.moveTo(X, Y - s * 1.3); ctx.lineTo(X, Y - s * 0.3);
-        ctx.moveTo(X - s * 0.25, Y - s * 1.0); ctx.lineTo(X + s * 0.25, Y - s * 1.0);
+        ctx.moveTo(X, Y - s * 1.7); ctx.lineTo(X, Y - s * 0.4);
+        ctx.moveTo(X - s * 0.3, Y - s * 1.3); ctx.lineTo(X + s * 0.3, Y - s * 1.3);
         ctx.stroke();
         break;
       }
@@ -303,151 +367,85 @@ export class MapView {
         const blood = adv.bloodMoon;
         ctx.save();
         ctx.shadowColor = blood ? 'rgba(255,40,20,0.95)' : 'rgba(200,200,230,0.4)';
-        ctx.shadowBlur = s * (blood ? 3 + Math.sin(time * 3) : 1.2);
+        ctx.shadowBlur = s * (blood ? 4 + Math.sin(time * 3) : 1.5);
         ctx.fillStyle = blood ? '#7a1a12' : '#4a4452';
         ctx.beginPath();
-        ctx.ellipse(X, Y, s * 2.2, s * 1.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(X, Y, s * 2.6, s * 1.4, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         ctx.stroke();
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2;
           ctx.fillStyle = '#6a6470';
-          rect(ctx, X + Math.cos(a) * s * 2.6 - s * 0.2, Y + Math.sin(a) * s * 1.5 - s * 0.9, s * 0.4, s * 1.0);
+          box(ctx, X + Math.cos(a) * s * 3 - s * 0.25, Y + Math.sin(a) * s * 1.7 - s * 1.2, s * 0.5, s * 1.3);
         }
         ctx.fillStyle = blood ? '#e2492c' : '#d9d0c0';
         ctx.beginPath();
-        ctx.arc(X, Y - s * 0.1, s * 0.6, 0, Math.PI * 2);
+        ctx.arc(X, Y - s * 0.1, s * 0.7, 0, Math.PI * 2);
         ctx.fill();
         break;
       }
-      default:
-        this.drawTerrain(n, time);
     }
-    if (n.gold > 0) {
-      ctx.fillStyle = '#e6b83e';
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.ellipse(X + s * (0.9 + i * 0.25), Y + s * (0.4 - i * 0.18), s * 0.35, s * 0.18, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-    if (n.kind === 'town' || n.kind === 'cave' || n.kind === 'shrine') {
-      ctx.font = `600 ${Math.max(9, s * 0.85)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(233,220,198,0.75)';
-      ctx.fillText(n.name, X, Y + s * 1.9);
-    }
+    ctx.font = `600 ${Math.max(9, this.zoom * 0.85)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    const label = p.kind === 'castle' ? `${KNIGHTS[p.owner!].name}s borg` : p.name;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillText(label, X + 1, Y + s * 1.9 + 1);
+    ctx.fillStyle = 'rgba(233,220,198,0.9)';
+    ctx.fillText(label, X, Y + s * 1.9);
   }
 
-  /** Terrænmærke: skov, sump, vadested, bjerge eller åbent land. */
-  private drawTerrain(n: MapNode, time: number, scale = 1): void {
+  /** Ridderen som lille, gående figur (samme tegning som i kampene). */
+  private drawHero(h: Hero, adv: Adventure, time: number, dt: number): void {
     const { ctx } = this;
-    const X = this.px(n.x), Y = this.py(n.y), s = this.s * scale;
-    ctx.strokeStyle = OUT;
-    ctx.lineWidth = Math.max(1, this.s * 0.12);
-    switch (n.terrain) {
-      case 'forest':
-        for (const [dx, dy, k] of [[-0.8, 0.2, 1], [0.7, 0.3, 0.9], [0, -0.3, 1.2]] as const) {
-          ctx.fillStyle = '#18301a';
-          ctx.beginPath();
-          ctx.moveTo(X + dx * s - 0.55 * k * s, Y + dy * s + 0.5 * s);
-          ctx.lineTo(X + dx * s, Y + dy * s - 1.3 * k * s);
-          ctx.lineTo(X + dx * s + 0.55 * k * s, Y + dy * s + 0.5 * s);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-        break;
-      case 'mountain':
-        ctx.fillStyle = '#5a5258';
-        ctx.beginPath();
-        ctx.moveTo(X - 1.5 * s, Y + 0.6 * s);
-        ctx.lineTo(X - 0.4 * s, Y - 1.4 * s);
-        ctx.lineTo(X + 0.2 * s, Y - 0.5 * s);
-        ctx.lineTo(X + 0.7 * s, Y - 1.0 * s);
-        ctx.lineTo(X + 1.5 * s, Y + 0.6 * s);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#c9c4c8';
-        ctx.beginPath();
-        ctx.moveTo(X - 0.75 * s, Y - 0.75 * s);
-        ctx.lineTo(X - 0.4 * s, Y - 1.4 * s);
-        ctx.lineTo(X - 0.1 * s, Y - 0.9 * s);
-        ctx.closePath();
-        ctx.fill();
-        break;
-      case 'swamp':
-        ctx.fillStyle = '#243228';
-        ctx.beginPath();
-        ctx.ellipse(X, Y + 0.2 * s, 1.4 * s, 0.6 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = '#6a7a4a';
-        for (const dx of [-0.6, -0.2, 0.3, 0.7]) {
-          ctx.beginPath();
-          ctx.moveTo(X + dx * s, Y + 0.2 * s);
-          ctx.lineTo(X + dx * s + 0.1 * s, Y - 0.9 * s);
-          ctx.stroke();
-        }
-        break;
-      case 'water':
-        ctx.fillStyle = '#1e3a52';
-        ctx.beginPath();
-        ctx.ellipse(X, Y + 0.1 * s, 1.5 * s, 0.75 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = `rgba(170,200,230,${0.5 + 0.3 * Math.sin(time * 2 + n.id)})`;
-        ctx.beginPath();
-        ctx.moveTo(X - 0.8 * s, Y); ctx.quadraticCurveTo(X - 0.4 * s, Y - 0.25 * s, X, Y);
-        ctx.quadraticCurveTo(X + 0.4 * s, Y + 0.25 * s, X + 0.8 * s, Y);
-        ctx.stroke();
-        break;
-      default:
-        ctx.fillStyle = '#2a1e16';
-        ctx.beginPath();
-        ctx.arc(X, Y, 0.55 * s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+    let w = this.walkers.get(h.slot);
+    if (!w) {
+      w = { joints: restPose(), phase: 0, lastX: h.x, lastY: h.y, speed: 0 };
+      this.walkers.set(h.slot, w);
     }
-  }
-
-  private drawToken(t: TokenPos, stackIndex: number, active: boolean, time: number): void {
-    const { ctx } = this;
-    const s = this.s, def = KNIGHTS[t.slot];
-    const X = this.px(t.x) + stackIndex * s * 1.3 - (stackIndex ? s * 0.6 : 0);
-    const Y = this.py(t.y) - s * 1.4 - (active ? Math.abs(Math.sin(time * 4)) * s * 0.5 : 0);
-    ctx.lineWidth = Math.max(1.5, s * 0.15);
-    ctx.strokeStyle = OUT;
-    if (active) {
-      ctx.save();
-      ctx.shadowColor = def.css;
-      ctx.shadowBlur = s * 2;
-    }
-    // Skjoldformet brik med hjelm
-    ctx.fillStyle = def.css;
+    const moved = Math.hypot(h.x - w.lastX, h.y - w.lastY);
+    w.lastX = h.x;
+    w.lastY = h.y;
+    // Teleport (død, ny tur) tæller ikke som gang.
+    const step = moved < 2 ? moved : 0;
+    const sp = dt > 0 ? step / dt : 0;
+    w.speed += (sp - w.speed) * Math.min(1, dt * 12);
+    w.phase += step * 2.4;
+    const walking = w.speed > 0.4;
+    const pose = { state: 'ready' as const, attackKind: null, attackHeight: 0 as const, progress: 0, blocking: false, height: 0 as const, walkPhase: w.phase, walk: walking ? 1 : 0, exhausted: false, lost: NONE, time: time + h.slot };
+    dampPose(w.joints, targetPose(pose), 14, dt);
+    const active = adv.current === h;
+    const X = this.sx(h.x), Y = this.sy(h.y), s = Math.max(16, this.zoom * 2.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
-    ctx.moveTo(X - s * 0.9, Y - s * 0.9);
-    ctx.lineTo(X + s * 0.9, Y - s * 0.9);
-    ctx.lineTo(X + s * 0.9, Y + s * 0.1);
-    ctx.quadraticCurveTo(X + s * 0.8, Y + s * 0.9, X, Y + s * 1.2);
-    ctx.quadraticCurveTo(X - s * 0.8, Y + s * 0.9, X - s * 0.9, Y + s * 0.1);
-    ctx.closePath();
+    ctx.ellipse(X, Y, s * 0.5, s * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = KNIGHTS[h.slot].css;
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.globalAlpha = active ? 0.6 + 0.3 * Math.sin(time * 5) : 0.55;
+    ctx.beginPath();
+    ctx.ellipse(X, Y, s * 0.55, s * 0.18, 0, 0, Math.PI * 2);
     ctx.stroke();
-    if (active) ctx.restore();
-    ctx.fillStyle = '#c9ccd2';
-    rect(ctx, X - s * 0.45, Y - s * 0.6, s * 0.9, s * 0.9);
-    ctx.fillStyle = OUT;
-    ctx.fillRect(X - s * 0.35, Y - s * 0.25, s * 0.7, s * 0.12);
+    ctx.globalAlpha = 1;
+    ctx.save();
+    const d = this.dprScale;
+    ctx.setTransform(d * s * h.dir, 0, 0, -d * s, d * X, d * Y);
+    drawKnight(ctx, solve(w.joints, true), palette(KNIGHTS[h.slot]), NONE, 0.035);
+    ctx.restore();
+    if (active) {
+      ctx.font = `700 ${Math.max(11, this.zoom * 1.1)}px 'Palatino Linotype', Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillText(h.name, X + 1, Y - s * 2.6 + 1);
+      ctx.fillStyle = KNIGHTS[h.slot].css;
+      ctx.fillText(h.name, X, Y - s * 2.6);
+    }
   }
 
-  private drawMoon(adv: Adventure, w: number, time: number): void {
+  private drawMoon(adv: Adventure, time: number): void {
     const { ctx } = this;
-    const r = Math.max(16, this.s * 2.6);
-    const X = w - r * 1.8, Y = this.oy + r * 1.4;
+    const r = 24;
+    const X = this.w - r * 1.6, Y = 30 + r;
     const blood = adv.bloodMoon;
     ctx.save();
     ctx.shadowColor = blood ? 'rgba(255,40,20,0.9)' : 'rgba(220,220,255,0.35)';
@@ -457,7 +455,6 @@ export class MapView {
     ctx.arc(X, Y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // Lyst område efter fase: 0 ny (tynd segl), 1 halv, 2 fuld, 3 blod (fuld, rød).
     const lit = [0.15, 0.5, 1, 1][adv.moon];
     ctx.fillStyle = blood ? '#c8321e' : '#d9d0c0';
     ctx.beginPath();
@@ -471,18 +468,108 @@ export class MapView {
   }
 }
 
-function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
   ctx.fillRect(x, y, w, h);
   ctx.strokeRect(x, y, w, h);
 }
 
-function tri(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+function tree(g: CanvasRenderingContext2D, x: number, y: number, s: number, dead: boolean): void {
+  if (dead) {
+    g.strokeStyle = '#1a120c';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x, y - s * 1.3);
+    g.moveTo(x, y - s * 0.7);
+    g.lineTo(x - s * 0.4, y - s * 1.1);
+    g.moveTo(x, y - s * 0.9);
+    g.lineTo(x + s * 0.35, y - s * 1.25);
+    g.stroke();
+    return;
+  }
+  // Tæt nåletræ set skråt oppefra: mørk skygge, krone og lys kant.
+  g.fillStyle = 'rgba(0,0,0,0.35)';
   g.beginPath();
-  g.moveTo(x - w / 2, y);
-  g.lineTo(x, y - h);
-  g.lineTo(x + w / 2, y);
+  g.ellipse(x + s * 0.15, y, s * 0.5, s * 0.2, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#0f2a12';
+  g.beginPath();
+  g.moveTo(x - s * 0.55, y);
+  g.lineTo(x - s * 0.1, y - s * 1.4);
+  g.lineTo(x + s * 0.5, y);
   g.closePath();
   g.fill();
+  g.fillStyle = '#245a26';
+  g.beginPath();
+  g.moveTo(x - s * 0.35, y - s * 0.25);
+  g.lineTo(x - s * 0.1, y - s * 1.3);
+  g.lineTo(x + s * 0.05, y - s * 0.2);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#3d8a3a';
+  g.fillRect(x - s * 0.2, y - s * 1.0, s * 0.12, s * 0.35);
+}
+
+function peak(g: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  // Bjergtop som i originalen: lys, varm side mod månen og mørk, kold skyggeside.
+  g.strokeStyle = 'rgba(30,15,20,0.8)';
+  g.lineWidth = 1.2;
+  g.fillStyle = '#c08a5a';
+  g.beginPath();
+  g.moveTo(x - s * 0.8, y);
+  g.lineTo(x - s * 0.05, y - s * 1.0);
+  g.lineTo(x + s * 0.1, y);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#4a2f44';
+  g.beginPath();
+  g.moveTo(x - s * 0.05, y - s * 1.0);
+  g.lineTo(x + s * 0.85, y);
+  g.lineTo(x + s * 0.1, y);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(x - s * 0.8, y);
+  g.lineTo(x - s * 0.05, y - s * 1.0);
+  g.lineTo(x + s * 0.85, y);
+  g.stroke();
+  g.fillStyle = '#e8d6c0';
+  g.beginPath();
+  g.moveTo(x - s * 0.22, y - s * 0.78);
+  g.lineTo(x - s * 0.05, y - s * 1.0);
+  g.lineTo(x + s * 0.1, y - s * 0.82);
+  g.closePath();
+  g.fill();
+}
+
+function reeds(g: CanvasRenderingContext2D, x: number, y: number, s: number, rnd: () => number): void {
+  if (rnd() < 0.45) {
+    g.fillStyle = 'rgba(70,130,150,0.55)';
+    g.beginPath();
+    g.ellipse(x, y, s * (0.8 + rnd()), s * 0.35, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.strokeStyle = '#6a7a3a';
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 4; i++) {
+    const bx = x + (rnd() - 0.5) * s * 1.4;
+    g.beginPath();
+    g.moveTo(bx, y);
+    g.lineTo(bx + (rnd() - 0.5) * 3, y - s * (0.6 + rnd() * 0.6));
+    g.stroke();
+  }
+}
+
+function coins(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#e6b83e';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.ellipse(x + (i % 2) * s * 0.7 - s * 0.3, y - i * s * 0.25, s * 0.5, s * 0.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 }
 
 function shade(hexColor: string, k: number): string {

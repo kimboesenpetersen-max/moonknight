@@ -61,12 +61,10 @@ export class Game {
   menuIndex = 0;
   adventure: Adventure | null = null;
   readonly mapView: MapView;
-  /** Brikkernes viste position på kortet (glider under bevægelse). */
-  tokens = new Map<number, { x: number; y: number }>();
   /** Nedtælling fra "X møder Y" til kampen starter. */
   fightIntro = 0;
-  private moveT = 0;
-  private lastStep = -1;
+  private stepTimer = 0;
+  private lastLeft = -1;
   private navPrev = new Map<DeviceId, number>();
   private quitAsked = 0;
 
@@ -137,9 +135,8 @@ export class Game {
     const slots = this.entrants().map((e) => e.slot);
     if (!slots.length) return;
     this.adventure = new Adventure(slots, tuning.hpMax, Math.random, seed, tuning.moveRange);
+    this.adventure.ambushRate = tuning.ambushRate;
     this.match.reset();
-    this.tokens = new Map(this.adventure.heroes.map((h) => [h.slot, { x: this.adventure!.node(h.node).x, y: this.adventure!.node(h.node).y }]));
-    this.moveT = 0;
     this.fightIntro = 0;
     this.mode = 'map';
     this.sound.victory();
@@ -220,61 +217,36 @@ export class Game {
     }
   }
 
-  /** Kortet: enhver controller styrer den ridder, der har tur. */
+  /** Kortet: den ridder, der har tur, går frit; enhver controller kan styre ham. */
   private tickMap(dt: number, state: Map<DeviceId, Controls>): void {
     const adv = this.adventure!;
-    let fire = false, sx = 0, sy = 0;
-    for (const [id, c] of state) {
-      if (c.pressed.attack || c.pressed.join) fire = true;
-      const dx = Math.abs(c.moveX) > 0.5 ? Math.sign(c.moveX) : 0, dy = Math.abs(c.moveY) > 0.5 ? Math.sign(c.moveY) : 0;
-      const key = dx * 3 + dy;
-      const prev = this.navPrev.get(id) ?? 0;
-      if (key !== 0 && key !== prev) { sx = dx; sy = dy; }
-      this.navPrev.set(id, key);
-    }
-    if (adv.phase === 'choose') {
-      if (sx || sy) {
-        adv.steer(sx, sy);
-        this.sound.step(0.3, 0);
-        this.events.onChange?.();
+    if (adv.phase === 'walk') {
+      // Brug den kraftigste retning fra alle enheder (den, der har tur, sidder med en af dem).
+      let mx = 0, my = 0, best = 0, camp = false;
+      for (const c of state.values()) {
+        const l = Math.hypot(c.moveX, c.moveY);
+        if (l > best) { best = l; mx = c.moveX; my = c.moveY; }
+        if (c.pressed.attack || c.pressed.join) camp = true;
       }
-      if (fire) {
-        adv.confirm();
-        this.moveT = 0;
-        this.events.onChange?.();
+      const before = { turn: adv.turn, round: adv.round, log: adv.log.length };
+      if (best > 0.2) {
+        adv.walk(mx, my, dt, tuning.walkMapSpeed);
+        this.stepTimer += dt * Math.min(1, best);
+        if (this.stepTimer > 0.32) { this.stepTimer = 0; this.sound.step(0.35, 0); }
+      } else if (camp) adv.camp();
+      if ((adv.phase as string) === 'fight') {
+        this.fightIntro = 1.8;
+        this.sound.join();
       }
-    } else if (adv.phase === 'moving') {
-      // Brikken går fra felt til felt.
-      this.moveT += dt * 4.5;
-      const path = adv.path;
-      const i = Math.min(path.length - 1, Math.floor(this.moveT));
-      const k = Math.min(1, this.moveT - i);
-      const A = adv.node(path[i]), B = adv.node(path[Math.min(path.length - 1, i + 1)]);
-      this.tokens.set(adv.current.slot, { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k });
-      const step = Math.floor(this.moveT);
-      if (step !== this.lastStep) { this.lastStep = step; this.sound.step(0.6, 0); }
-      if (this.moveT >= path.length - 1) {
-        adv.arrive();
-        this.lastStep = -1;
-        this.syncTokens();
-        if ((adv.phase as string) === 'fight') {
-          this.fightIntro = 1.8;
-          this.sound.join();
-        }
-        this.events.onChange?.();
-      }
+      if (adv.turn !== before.turn || adv.round !== before.round || adv.log.length !== before.log) this.events.onChange?.();
+      else if (best > 0.2 && Math.floor(adv.left * 2) !== this.lastLeft) { this.lastLeft = Math.floor(adv.left * 2); this.events.onChange?.(); }
     } else if (adv.phase === 'fight' && this.fightIntro > 0) {
       this.fightIntro -= dt;
       if (this.fightIntro <= 0) this.beginMapFight();
     }
     this.time += dt;
-    this.mapView.layout(this.stage.w, this.stage.h, adv.map, 70, 150);
-    this.mapView.draw(adv, this.stage.w, this.stage.h, this.stage.dpr, this.time, [...this.tokens].map(([slot, p]) => ({ slot, ...p })));
-  }
-
-  private syncTokens(): void {
-    const adv = this.adventure!;
-    for (const h of adv.heroes) this.tokens.set(h.slot, { x: adv.node(h.node).x, y: adv.node(h.node).y });
+    this.mapView.layout(adv.map, this.stage.w, this.stage.h, 70, 150);
+    this.mapView.draw(adv, this.stage.dpr, this.time, dt);
   }
 
   /** Start kampen fra kortet med ridderens nuværende liv. */
@@ -303,7 +275,6 @@ export class Game {
     this.views.clear();
     this.fx.clear(0);
     this.floaters.clear();
-    this.syncTokens();
     this.mode = 'map';
     this.events.onChange?.();
   }
@@ -683,9 +654,9 @@ export class Game {
         round: adv.round,
         moon: adv.moon,
         phase: adv.phase,
-        points: adv.points,
-        selected: adv.selected,
-        options: [...adv.options.keys()],
+        left: adv.left,
+        budget: adv.budget,
+        piles: adv.piles.map((p) => ({ ...p })),
         heroes: adv.heroes.map((h) => ({ ...h })),
         log: [...adv.log],
         fight: adv.fight ? { ...adv.fight } : null,
