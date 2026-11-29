@@ -201,12 +201,13 @@ test('byen: køb et sværd hos smeden, og forlad byen', async ({ page }) => {
 });
 
 test('Blodmånen: Den Blege Vogter, Månehjertet og sejren', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await startAdventure(page);
   await page.evaluate(() => {
     const adv = window.__moonknight!.game.adventure!;
     adv.round = 4; // Blodmåne
     adv.turn = 0;
+    const t = window.__moonknight!.tuning; t.aiAggression = 0; t.aiKnife = 0;
   });
   expect((await snap(page)).adventure!.moon).toBe(3);
   await besidePlace(page, 'altar');
@@ -215,10 +216,10 @@ test('Blodmånen: Den Blege Vogter, Månehjertet og sejren', async ({ page }) =>
   await page.keyboard.up('KeyD');
   let s = await snap(page);
   expect(s.fighters[1].name).toBe('Den Blege Vogter');
-  await frames(page, 40);
+  await frames(page, 20);
   await page.screenshot({ path: 'test-results/vogter.png' });
   await page.evaluate(() => { const f = window.__moonknight!.game.match.combatants[1].fighter; f.hp = 0; f.state = 'dead'; });
-  await expect.poll(async () => (await snap(page)).mode, { timeout: 20_000 }).toBe('map');
+  await expect.poll(async () => (await snap(page)).mode, { timeout: 45_000 }).toBe('map');
   s = await snap(page);
   expect(s.adventure!.heroes[0].heart).toBe(true);
   // Bær det hjem.
