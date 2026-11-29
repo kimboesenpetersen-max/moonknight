@@ -5,24 +5,40 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Spil det
 
-Åbn linket (GitHub Pages), tryk **Fuld skærm**, og tryk på en knap for at træde ind:
+**https://kimboesenpetersen-max.github.io/moonknight/**
 
-| Enhed | Træd ind | Gå | Garde (høj/mellem/lav) | Skjold | Forlad |
-|---|---|---|---|---|---|
-| Controller (Xbox/PlayStation) | A | Venstre stick / d-pad | Højre stick op/ned | RB eller RT | Back |
-| Tastatur venstre | Mellemrum | WASD | R / F | Venstre Shift | ½ |
-| Tastatur højre | Enter | Piletaster | PgUp / PgDn (eller numpad 8/2) | Højre Shift (eller numpad 1) | Backspace |
+Åbn linket, tryk **Fuld skærm**, og tryk på en knap for at træde ind. Alene møder du **Den Sorte** (computer-ridder). To til fire spillere kæmper alle mod alle. Sidste mand, der står, vinder runden, og en ny runde starter af sig selv.
 
-- **F2** åbner tune-panelet: alle tal for bevægelse og kamera kan justeres med skydere mens man spiller. *Gem* husker dem i browseren, *Kopiér tal* giver dem videre.
+| | Controller | Tastatur venstre | Tastatur højre |
+|---|---|---|---|
+| Træd ind | A | Mellemrum | Enter |
+| Gå | Venstre stick / d-pad | WASD | Piletaster |
+| Højde (høj/mellem/lav) | Højre stick op/ned | R / F | PgUp / PgDn |
+| Hug | X | Mellemrum | Enter |
+| Stik | Y | E | Ø |
+| Skjold (hold) | RB eller RT | Venstre Shift | Højre Shift |
+| Modstød (lige efter parade) | B | Q | - |
+| Forlad | Back | ½ | Backspace |
+
+**Kampen i korte træk**
+- Hug i tre højder. Mellemhug er hurtigt, men tages af enhver blok. Højt og lavt hug er tungere og går igennem en blok i forkert højde (“ÅBEN!”).
+- Skjoldet skal vende mod hugget og holdes i rigtig højde. Bagfra kan man ikke blokere.
+- **Parade:** løft skjoldet lige før hugget lander. Angriberen vakler, og dit næste angreb bliver et lynhurtigt **modstød** med stor skade.
+- Alt koster **udholdenhed**. Løber den tør, er du udmattet: langsom, og din blok kan brydes.
+- **Kroppen:** hoved, arme og ben kan hugges af. Mister du et ben eller sværdarmen, er du nedlagt og forbløder, hvis ingen giver dig nådesstødet. Halshugning er død med det samme. Uden skjoldarm kan du ikke blokere.
+- Ridderne har hver sin fordel: Ravnen gør mere skade, Ulven har mere udholdenhed, Tyren mere liv og Slangen hurtigere angreb.
+
+- **F2** åbner tune-panelet: *alle* tal for kampen (tider, skade, parade-vindue, udholdenhed, computerens evner, kamera og følelse) kan justeres med skydere, mens man spiller. *Gem* husker dem i browseren, og *Kopiér tal* giver dem videre.
 - **M** slår lyd til og fra. Dobbeltklik på billedet skifter fuld skærm.
 - Vises en controller ikke? Tryk på en knap på den. Browsere viser først controllere, når der er trykket.
+- `?poser` efter adressen viser ridderen i alle kampstillinger (til udvikling).
 
 ## Udvikling
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # Vitest: logik (input, bevægelse, kollisioner, tuning, arena, kamera)
+npm test           # Vitest: kampregler, computer-ridder, runder, input, bevægelse, tuning
 npm run e2e        # Playwright: spillet i en rigtig browser, med falske controllere
 npm run check      # alt ovenstående
 ```
@@ -32,9 +48,9 @@ Struktur:
 ```
 src/
   core/      input (gamepad+tastatur), lyd, kamera, hvem-styrer-hvem
-  combat/    arena, bevægelse og kollisioner, støv
-  models/    low-poly ridder bygget i kode
-  ui/        HUD og tune-panel
+  combat/    kampregler (fighter), computer-ridder (ai), runder (match), arena, blod og lemmer (gore)
+  models/    low-poly ridder-dukke med led, der kan hugges af
+  ui/        HUD, svævende tekster og tune-panel
   data/      riddere, taster, alle justerbare tal
 ```
 
@@ -43,4 +59,4 @@ Ingen eksterne assets: alle modeller og al lyd laves i kode.
 ## Udgivelse
 
 `.github/workflows/deploy.yml` bygger og tester ved hvert push. Fra standardgrenen udgives spillet til
-GitHub Pages. Første gang skal Pages slås til: *Settings → Pages → Source: GitHub Actions*.
+GitHub Pages.

@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { makeArenaLayout } from '../src/combat/arenaLayout';
+import { AI_SLOT, Match } from '../src/combat/match';
+import { aiControls, makeBrain } from '../src/combat/ai';
+import { applyControls, isStanding, makeFighter, type CombatEvent } from '../src/combat/fighter';
+import { makeRng } from '../src/core/rng';
+import { DEFAULT_TUNING } from '../src/data/tuning';
+import type { Controls, DeviceId } from '../src/core/input';
+
+const layout = makeArenaLayout(7);
+const none = new Map<DeviceId, Controls>();
+const mk = (seed = 1, t = { ...DEFAULT_TUNING }) => new Match(layout, t, makeRng(seed));
+
+describe('Match', () => {
+  it('én spiller møder Den Sorte', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }]);
+    expect(m.phase).toBe('fight');
+    expect(m.combatants.map((c) => c.def.name)).toEqual(['Ravnen', 'Den Sorte']);
+    expect(m.hasAi).toBe(true);
+  });
+
+  it('kommer en ven til, forsvinder computeren og en ny runde starter', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }]);
+    const r = m.round;
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'kb-left' }]);
+    expect(m.round).toBe(r + 1);
+    expect(m.hasAi).toBe(false);
+    expect(m.combatants.map((c) => c.slot)).toEqual([0, 1]);
+  });
+
+  it('en tredje spiller midt i en runde venter til næste runde', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    const r = m.round;
+    m.combatants[0].fighter.hp -= 10; // runden er i gang
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }, { slot: 2, device: 'kb-left' }]);
+    expect(m.round).toBe(r);
+    expect(m.inRound(2)).toBe(false);
+  });
+
+  it('i en frisk runde kommer en ny spiller med med det samme', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }, { slot: 2, device: 'kb-left' }]);
+    expect(m.inRound(2)).toBe(true);
+  });
+
+  it('den der går, forsvinder, og alene igen betyder computeren', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    m.setEntrants([{ slot: 1, device: 'pad-1' }]);
+    expect(m.combatants.map((c) => c.def.name)).toEqual(['Ulven', 'Den Sorte']);
+    m.setEntrants([]);
+    expect(m.phase).toBe('lobby');
+    expect(m.combatants).toHaveLength(0);
+  });
+
+  it('runden slutter, vinderen får et point, og en ny runde starter', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    m.combatants[1].fighter.state = 'dead';
+    m.step(1 / 60, none, []);
+    expect(m.phase).toBe('finish');
+    expect(m.winner?.slot).toBe(0);
+    expect(m.wins[0]).toBe(1);
+    for (let i = 0; i < 60 * 5; i++) m.step(1 / 60, none, []);
+    expect(m.phase).toBe('fight');
+    expect(m.round).toBe(2);
+    expect(m.combatants.every((c) => isStanding(c.fighter))).toBe(true);
+  });
+
+  it('vinderen får tid til nådesstødet', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    const b = m.combatants[1].fighter;
+    b.state = 'down';
+    m.step(1 / 60, none, []);
+    expect(m.phase).toBe('finish');
+    for (let i = 0; i < 60 * 4; i++) m.step(1 / 60, none, []);
+    expect(m.phase).toBe('finish');
+  });
+
+  it('frys (dt = 0) flytter intet, men husker knaptryk', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    const a = m.combatants[0].fighter;
+    const x = a.body.x;
+    const c: Controls = { moveX: 1, moveY: 0, height: 0, held: { attack: false, thrust: false, block: false, special: false, roll: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, roll: false, join: false, leave: false } };
+    m.step(0, new Map([['pad-0' as DeviceId, c]]), []);
+    expect(a.body.x).toBe(x);
+    expect(a.state).toBe('windup');
+  });
+});
+
+describe('Den Sorte (computer)', () => {
+  it('40 dueller mellem to computere ender alle, uden fejl i tallene', () => {
+    const t = { ...DEFAULT_TUNING };
+    let total = 0;
+    const causes = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const m = mk(seed, t);
+      // Lad computeren styre begge: en "spiller" med en AI-hjerne.
+      m.setEntrants([{ slot: 0, device: 'pad-0' }]);
+      const human = m.combatants[0];
+      human.brain = makeBrain(makeRng(seed + 1000));
+      let time = 0;
+      while (m.phase === 'fight' && time < 120) {
+        m.step(1 / 60, none, []);
+        time += 1 / 60;
+      }
+      expect(m.phase).not.toBe('fight');
+      for (const c of m.combatants) {
+        expect(Number.isFinite(c.fighter.body.x)).toBe(true);
+        expect(Number.isFinite(c.fighter.hp)).toBe(true);
+        expect(Math.hypot(c.fighter.body.x, c.fighter.body.z)).toBeLessThanOrEqual(layout.radius);
+        if (c.fighter.causeOfDeath) causes.add(c.fighter.causeOfDeath);
+      }
+      total += time;
+    }
+    const avg = total / 40;
+    // En duel skal være kort og brutal, men ikke ét slag.
+    expect(avg).toBeGreaterThan(4);
+    expect(avg).toBeLessThan(40);
+    expect(causes.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('med perfekt blok og lynreaktion blokerer den et højt hug', () => {
+    const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiParrySkill: 0, aiReaction: 0.05, aiAggression: 0 };
+    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 0, t);
+    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 1.6, Math.PI, t);
+    const brain = makeBrain(makeRng(3));
+    const ev: CombatEvent[] = [];
+    const c: Controls = { moveX: 0, moveY: 0, height: 1, held: { attack: false, thrust: false, block: false, special: false, roll: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, roll: false, join: false, leave: false } };
+    applyControls(a, c, t, ev);
+    for (let i = 0; i < 20; i++) {
+      const bc = aiControls(b, [a, b], brain, t, () => 0.01, 1 / 60);
+      applyControls(b, bc, t, ev);
+      a.stateTime += 1 / 60;
+    }
+    expect(b.blocking).toBe(true);
+    expect(b.height).toBe(1);
+  });
+
+  it('går efter den nedlagte for at give nådesstødet', () => {
+    const t = { ...DEFAULT_TUNING };
+    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 0, t);
+    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 5, Math.PI, t);
+    a.state = 'down';
+    const c = aiControls(b, [a, b], makeBrain(makeRng(1)), t, () => 0.5, 1 / 60);
+    expect(c.moveY).toBeGreaterThan(0.5); // frem mod -z, mod A
+  });
+
+  it('ved AI_SLOT er computeren altid sidst', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 3, device: 'kb-right' }]);
+    expect(m.combatants[1].slot).toBe(AI_SLOT);
+  });
+});

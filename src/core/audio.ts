@@ -151,6 +151,150 @@ export class Sound {
     }
   }
 
+  private out(pan: number): { ctx: AudioContext; out: AudioNode; t: number } | null {
+    const { ctx, master } = this;
+    if (!ctx || !master || !this.noise || ctx.state !== 'running') return null;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(master);
+    return { ctx, out: p, t: ctx.currentTime };
+  }
+
+  private burst(o: { ctx: AudioContext; out: AudioNode; t: number }, type: BiquadFilterType, f0: number, f1: number, q: number, gain: number, len: number, delay = 0): void {
+    const { ctx, out } = o;
+    const t = o.t + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.02, len * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 0.4, len + 0.05);
+  }
+
+  private tone(o: { ctx: AudioContext; out: AudioNode; t: number }, type: OscillatorType, f0: number, f1: number, gain: number, len: number, delay = 0): void {
+    const { ctx, out } = o;
+    const t = o.t + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    osc.connect(g).connect(out);
+    osc.start(t);
+    osc.stop(t + len + 0.02);
+  }
+
+  /** Sværdet skærer luften. */
+  whoosh(heavy: boolean, pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.burst(o, 'bandpass', heavy ? 500 : 900, heavy ? 1800 : 2600, 1.4, heavy ? 0.32 : 0.22, heavy ? 0.22 : 0.15);
+  }
+
+  /** Stål mod skjold. */
+  clang(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.burst(o, 'highpass', 2500, 1500, 0.8, 0.35, 0.08);
+    for (const [f, a] of [[620, 0.14], [1480, 0.09], [2330, 0.06], [3710, 0.04]] as const) this.tone(o, 'triangle', f * (0.97 + Math.random() * 0.06), f * 0.98, a, 0.5 + Math.random() * 0.3);
+    this.tone(o, 'sine', 110, 70, 0.25, 0.12);
+  }
+
+  /** Den rene, høje klang af en parade. */
+  parry(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.burst(o, 'highpass', 4000, 3000, 0.8, 0.3, 0.06);
+    for (const [f, a] of [[1320, 0.16], [1980, 0.12], [2640, 0.08], [3960, 0.05]] as const) this.tone(o, 'sine', f, f * 1.01, a, 1.1);
+  }
+
+  /** Klinge i kød: dumpt bump og et vådt knas. */
+  flesh(big: boolean, pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.tone(o, 'sine', big ? 130 : 160, 40, big ? 0.6 : 0.45, 0.18);
+    this.burst(o, 'lowpass', 1800, 300, 1, big ? 0.5 : 0.35, 0.16);
+    this.burst(o, 'bandpass', 900, 500, 4, 0.25, 0.09, 0.02);
+  }
+
+  /** Knogle, der knækker, og et lem, der ryger. */
+  sever(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    for (let i = 0; i < 4; i++) this.burst(o, 'bandpass', 2400 - i * 300, 900, 6, 0.3, 0.035, i * 0.025);
+    this.burst(o, 'lowpass', 900, 150, 1, 0.45, 0.35, 0.05);
+    this.tone(o, 'sine', 90, 35, 0.5, 0.3);
+  }
+
+  /** Et sidste, rallende støn. */
+  death(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    const { ctx, out, t } = o;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(60, t + 1.1);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 550;
+    f.Q.value = 3;
+    const trem = ctx.createOscillator();
+    trem.frequency.value = 23;
+    const tg = ctx.createGain();
+    tg.gain.value = 0.06;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.14, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+    trem.connect(tg).connect(g.gain);
+    osc.connect(f).connect(g).connect(out);
+    osc.start(t); trem.start(t);
+    osc.stop(t + 1.25); trem.stop(t + 1.25);
+    this.fall(pan, 0.5);
+  }
+
+  /** En ridder i rustning, der rammer jorden. */
+  fall(pan = 0, delay = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.tone(o, 'sine', 80, 35, 0.6, 0.3, delay);
+    this.burst(o, 'lowpass', 600, 120, 1, 0.5, 0.3, delay);
+    for (let i = 0; i < 5; i++) this.tone(o, 'triangle', 1800 + Math.random() * 2000, 1500, 0.04, 0.12, delay + 0.02 + i * 0.03);
+  }
+
+  /** Sejr: dyb gong og en mørk akkord. */
+  victory(): void {
+    this.join();
+    const o = this.out(0);
+    if (!o) return;
+    for (const [f, a] of [[55, 0.25], [82.4, 0.12], [65.4, 0.1]] as const) this.tone(o, 'triangle', f, f * 0.99, a, 3);
+  }
+
+  /** Et tomt klik: handlingen kunne ikke udføres. */
+  deny(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    this.tone(o, 'square', 140, 120, 0.05, 0.06);
+  }
+
+  /** Tung vejrtrækning, når udholdenheden slipper op. */
+  pant(pan = 0): void {
+    const o = this.out(pan);
+    if (!o) return;
+    for (let i = 0; i < 2; i++) this.burst(o, 'bandpass', 900, 600, 1.5, 0.12, 0.35, i * 0.45);
+  }
+
   dispose(): void {
     this.wind?.stop();
     void this.ctx?.close();

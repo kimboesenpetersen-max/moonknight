@@ -77,7 +77,7 @@ test('to spillere på ét tastatur', async ({ page }) => {
   s = await snap(page);
   expect(s.players[0].blocking).toBe(true);
   expect(s.players[0].height).toBe(-1);
-  await expect(page.locator('.card').first()).toContainText('Lav blok');
+  await expect(page.locator('.card').first()).toContainText('lav blok');
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.up('KeyF');
 
@@ -89,6 +89,7 @@ test('to spillere på ét tastatur', async ({ page }) => {
 });
 
 test('controller: tilmeld, gå, blok, frakobl og sæt i igen', async ({ page }) => {
+  await page.evaluate(() => { window.__moonknight!.tuning.aiAggression = 0; });
   await setPad(page, 0, { press: [0] });
   await frames(page, 2);
   await setPad(page, 0, {});
@@ -143,6 +144,7 @@ test('fire spillere blandet, og en femte kan ikke komme ind', async ({ page }) =
 test('tune-panelet ændrer fart og husker det efter genindlæsning', async ({ page }) => {
   await page.keyboard.press('F2');
   await expect(page.locator('#tune')).toBeVisible();
+  await page.locator('#tune summary', { hasText: 'Bevægelse' }).click();
   const slider = page.locator('#tune input[data-key="walkSpeed"]');
   await slider.fill('4.5');
   expect(await page.evaluate(() => window.__moonknight!.tuning.walkSpeed)).toBe(4.5);
@@ -186,8 +188,9 @@ test('tål misbrug: spam ind/ud, taster holdt ved fokustab, ændret vinduesstør
     await frames(page, 0);
   }
   await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
   await frames(page, 2);
-  expect((await snap(page)).players.map((p) => p.name)).toEqual(['Ravnen']);
+  expect((await snap(page)).players.map((p) => p.name)).toEqual(['Ravnen', 'Ulven']);
 
   // Hold en tast, og lad vinduet miste fokus: ridderen må ikke gå videre af sig selv.
   await page.keyboard.down('KeyD');
@@ -220,4 +223,64 @@ test('tål misbrug: spam ind/ud, taster holdt ved fokustab, ændret vinduesstør
   expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(11);
   await page.keyboard.up('KeyA');
   await page.keyboard.up('KeyW');
+});
+
+test('alene møder man Den Sorte', async ({ page }) => {
+  await page.keyboard.press('Enter');
+  await frames(page, 2);
+  const s = await snap(page);
+  expect(s.fighters.map((f) => f.name)).toEqual(['Ravnen', 'Den Sorte']);
+  expect(s.fighters[1].ai).toBe(true);
+  await expect(page.locator('.card[data-slot="4"]')).toBeVisible();
+  await expect(page.locator('.card[data-slot="4"]')).toContainText('Computer-ridder');
+});
+
+test('duel: træf, blok, død, sejr og ny runde', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  await frames(page, 2);
+  const round0 = (await snap(page)).round;
+  // Gå tæt på hinanden.
+  await page.keyboard.down('KeyD');
+  await expect.poll(async () => { const s = await snap(page); return s.fighters[1].x - s.fighters[0].x; }, { timeout: 30_000 }).toBeLessThan(1.7);
+  await page.keyboard.up('KeyD');
+  await frames(page, 6);
+
+  // Uforsvaret mellemhug: Ulven mister liv.
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await snap(page)).fighters[1].hp, { timeout: 30_000 }).toBeLessThan(100);
+  const hpAfterHit = (await snap(page)).fighters[1].hp;
+  await frames(page, 25);
+
+  // Ulven løfter skjoldet i god tid; Ravnens høje hug bliver blokeret.
+  await page.keyboard.down('ShiftRight');
+  await page.keyboard.down('PageUp');
+  await frames(page, 8);
+  const stBefore = (await snap(page)).fighters[1].stamina;
+  await page.keyboard.down('KeyR');
+  await page.keyboard.press('Space');
+  await frames(page, 25);
+  await page.keyboard.up('KeyR');
+  let s = await snap(page);
+  expect(s.fighters[1].hp).toBe(hpAfterHit);
+  expect(s.fighters[1].stamina).toBeLessThan(stBefore);
+  await page.keyboard.up('ShiftRight');
+  await page.keyboard.up('PageUp');
+  await frames(page, 25);
+
+  // Et dræbende hug afslutter runden.
+  await page.evaluate(() => { const t = window.__moonknight!.tuning; t.hugMidDamage = 999; t.severChance = 0; });
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await snap(page)).phase, { timeout: 30_000 }).toBe('finish');
+  s = await snap(page);
+  expect(s.winner).toBe('Ravnen');
+  expect(s.wins[0]).toBe(1);
+  expect(s.fighters[1].state).toBe('dead');
+  await expect(page.locator('#banner')).toContainText('Ravnen vinder runden');
+  await expect(page.locator('.card').nth(1)).toContainText('Død');
+  await expect.poll(async () => (await snap(page)).round, { timeout: 60_000 }).toBe(round0 + 1);
+  s = await snap(page);
+  expect(s.fighters.map((f) => [f.state, f.hp, f.maxHp])).toEqual([['ready', 100, 100], ['ready', 100, 100]]);
+  await expect(page.locator('.card').first()).toContainText('1 ✦');
 });

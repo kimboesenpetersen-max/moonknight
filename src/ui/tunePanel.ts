@@ -15,16 +15,22 @@ export class TunePanel {
     h.textContent = 'Tune-panel';
     const sub = document.createElement('p');
     sub.className = 'tune-sub';
-    sub.textContent = 'Ændringer virker med det samme. F2 lukker.';
+    sub.textContent = 'Ændringer virker med det samme. Klik på en overskrift for at folde den ud. F2 lukker.';
     this.root.append(h, sub);
 
     let group = '';
+    let box: HTMLElement = this.root;
+    const openGroups = new Set(['Hug', 'Stik', 'Blok og parade']);
     for (const d of TUNE_DEFS) {
       if (d.group !== group) {
         group = d.group;
-        const g = document.createElement('h3');
-        g.textContent = group;
-        this.root.append(g);
+        const det = document.createElement('details');
+        det.open = openGroups.has(group);
+        const sum = document.createElement('summary');
+        sum.textContent = group;
+        det.append(sum);
+        this.root.append(det);
+        box = det;
       }
       const row = document.createElement('label');
       row.className = 'tune-row';
@@ -42,7 +48,7 @@ export class TunePanel {
         this.sync();
       });
       row.append(name, out, range);
-      this.root.append(row);
+      box.append(row);
       this.inputs.set(d.key as TuneKey, { range, out });
     }
 

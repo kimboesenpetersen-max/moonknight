@@ -1,0 +1,283 @@
+import { describe, expect, it } from 'vitest';
+import { emptyControls, type Controls, type Height } from '../src/core/input';
+import { DEFAULT_TUNING, type Tuning } from '../src/data/tuning';
+import { applyControls, makeFighter, moveFighter, pickPart, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from '../src/combat/fighter';
+
+const base = { damage: 1, stamina: 1, hp: 1, speed: 1 };
+const T = (o: Partial<Tuning> = {}): Tuning => ({ ...DEFAULT_TUNING, severChance: 0, severWoundBonus: 0, ...o });
+
+/** To riddere 1,6 m fra hinanden, vendt mod hinanden. */
+function duel(t: Tuning) {
+  const a = makeFighter(1, 'A', base, 0, 0, 0, t); // vender mod +z
+  const b = makeFighter(2, 'B', base, 0, 1.6, Math.PI, t); // vender mod -z
+  return { a, b };
+}
+
+function ctrl(p: Partial<{ attack: boolean; thrust: boolean; special: boolean; block: boolean; height: Height }> = {}): Controls {
+  const c = emptyControls();
+  c.height = p.height ?? 0;
+  c.pressed.attack = !!p.attack;
+  c.pressed.thrust = !!p.thrust;
+  c.pressed.special = !!p.special;
+  c.held.block = !!p.block;
+  return c;
+}
+
+/** Kører kampen i små skridt. controls(i) giver hver riddes knapper. */
+function run(fs: Fighter[], t: Tuning, secs: number, controls: (f: Fighter, step: number) => Controls | undefined, rnd = () => 0.5) {
+  const ev: CombatEvent[] = [];
+  const n = Math.round(secs * 120);
+  for (let i = 0; i < n; i++) {
+    for (const f of fs) applyControls(f, controls(f, i), t, ev);
+    for (const f of fs) {
+      updateFighter(f, 1 / 120, t, ev);
+      moveFighter(f, nearest(f, fs), t, 1 / 120);
+    }
+    resolveStrikes(fs, t, rnd, ev);
+  }
+  return ev;
+}
+function nearest(f: Fighter, fs: Fighter[]) {
+  return fs.filter((g) => g !== f).sort((p, q) => Math.hypot(p.body.x - f.body.x, p.body.z - f.body.z) - Math.hypot(q.body.x - f.body.x, q.body.z - f.body.z))[0] ?? null;
+}
+const types = (ev: CombatEvent[]) => ev.map((e) => e.type);
+
+describe('angreb', () => {
+  it('hug går gennem optræk, rammevindue og komme sig', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const ev = run([a, b], t, 0.02, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
+    expect(a.state).toBe('windup');
+    expect(a.stamina).toBeLessThan(a.maxStamina);
+    run([a, b], t, t.hugWindup + 0.05, () => undefined);
+    expect(['strike', 'recover']).toContain(a.state);
+    run([a, b], t, 1, () => undefined);
+    expect(a.state).toBe('ready');
+    expect(types(ev)).not.toContain('whiff');
+  });
+
+  it('et uforsvaret hug rammer og gør skade', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const ev = run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: 0 }) : undefined));
+    expect(types(ev)).toContain('hit');
+    expect(b.hp).toBeLessThan(b.maxHp);
+  });
+
+  it('et hug i luften er en bom', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.z = 8;
+    const ev = run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true }) : undefined));
+    expect(types(ev)).toContain('whiff');
+    expect(b.hp).toBe(b.maxHp);
+  });
+
+  it('knaptryk huskes kort, mens man er optaget', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.z = 8;
+    // Tryk igen lige før det første hug er færdigt.
+    const total = t.hugWindup + t.hugActive + t.hugRecovery;
+    const pressAt = Math.round((total - 0.08) * 120);
+    let second = false;
+    run([a, b], t, total + 0.2, (f, i) => (f === a && (i === 0 || i === pressAt) ? ctrl({ attack: true }) : undefined));
+    second = a.state === 'windup' || a.state === 'strike' || a.state === 'recover';
+    expect(second).toBe(true);
+  });
+
+  it('Slangen (hurtigere angreb) har kortere optræk', () => {
+    const t = T();
+    const s = makeFighter(1, 'S', { ...base, speed: 1.12 }, 0, 0, 0, t);
+    const ev: CombatEvent[] = [];
+    applyControls(s, ctrl({ attack: true, height: 1 }), t, ev);
+    expect(s.stateDur).toBeCloseTo(t.hugWindup / 1.12);
+  });
+});
+
+describe('blok', () => {
+  const blockRun = (atkH: Height, blockH: Height, early = 0.4) => {
+    const t = T();
+    const { a, b } = duel(t);
+    // B løfter skjoldet i god tid (ikke parade), A hugger.
+    const startAt = Math.round(early * 120);
+    const ev = run([a, b], t, early + 1, (f, i) => {
+      if (f === b) return ctrl({ block: true, height: blockH });
+      return i === startAt ? ctrl({ attack: true, height: atkH }) : undefined;
+    });
+    return { a, b, ev, t };
+  };
+
+  it('høj blok tager højt hug', () => {
+    const { b, ev } = blockRun(1, 1);
+    expect(types(ev)).toContain('block');
+    expect(b.hp).toBe(b.maxHp);
+    expect(b.stamina).toBeLessThan(b.maxStamina);
+  });
+  it('lav blok tager lavt hug', () => {
+    const { b, ev } = blockRun(-1, -1);
+    expect(types(ev)).toContain('block');
+    expect(b.hp).toBe(b.maxHp);
+  });
+  it('mellemhug tages af begge blokke', () => {
+    expect(types(blockRun(0, 1).ev)).toContain('block');
+    expect(types(blockRun(0, -1).ev)).toContain('block');
+  });
+  it('forkert højde er et åbent hul med ekstra skade', () => {
+    const { b, ev } = blockRun(-1, 1);
+    const hit = ev.find((e) => e.type === 'hit');
+    expect(hit && hit.type === 'hit' && hit.open).toBe(true);
+    expect(b.hp).toBeLessThan(b.maxHp);
+  });
+  it('man kan ikke blokere et hug bagfra', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    // B er låst på C foran sig; A kommer bagfra.
+    const c = makeFighter(3, 'C', base, 0, 2.6, Math.PI, t);
+    b.body.facing = 0;
+    const ev = run([a, b, c], t, 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : f === a && i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
+    expect(ev.find((e) => e.type === 'hit')).toMatchObject({ f: 1, target: 2 });
+  });
+  it('uden skjoldarm ingen blok', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.lost.shieldArm = true;
+    const ev = run([a, b], t, 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
+    expect(b.blocking).toBe(false);
+    expect(types(ev)).toContain('hit');
+  });
+  it('blokken brydes, når udholdenheden ikke rækker', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.stamina = 1;
+    const ev = run([a, b], t, 0.4 + 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : i === 48 ? ctrl({ attack: true, height: 1 }) : undefined));
+    expect(types(ev)).toContain('guardbreak');
+    expect(b.exhausted).toBe(true);
+  });
+});
+
+describe('parade og modstød', () => {
+  it('skjold løftet i sidste øjeblik parerer, angriberen vakler og modstødet gør stor skade', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const windupSteps = Math.round(t.hugWindup * 120);
+    const raise = windupSteps - Math.round(t.parryWindow * 0.5 * 120);
+    const ev = run([a, b], t, t.hugWindup + 0.05, (f, i) => {
+      if (f === a) return i === 0 ? ctrl({ attack: true, height: 1 }) : undefined;
+      return i >= raise ? ctrl({ block: true, height: 1 }) : undefined;
+    });
+    expect(types(ev)).toContain('parry');
+    expect(a.state).toBe('stagger');
+    expect(b.riposteTimer).toBeGreaterThan(0);
+
+    const hp = a.hp;
+    const ev2 = run([a, b], t, 0.5, (f, i) => (f === b && i === 0 ? ctrl({ special: true }) : undefined));
+    const hit = ev2.find((e) => e.type === 'hit');
+    expect(hit && hit.type === 'hit' && hit.kind).toBe('riposte');
+    expect(hp - a.hp).toBeGreaterThan(t.hugMidDamage);
+  });
+
+  it('modstød uden parade virker ikke', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const ev = run([a, b], t, 0.2, (f, i) => (f === b && i === 0 ? ctrl({ special: true }) : undefined));
+    expect(types(ev)).toContain('noRiposte');
+    expect(b.state).toBe('ready');
+  });
+});
+
+describe('udholdenhed', () => {
+  it('bliver udmattet og kommer sig igen', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.z = 9;
+    const ev = run([a, b], t, 6, (f, i) => (f === a && i % 10 === 0 ? ctrl({ attack: true }) : undefined));
+    expect(types(ev)).toContain('exhausted');
+    run([a, b], t, 6, () => undefined);
+    expect(a.exhausted).toBe(false);
+    expect(a.stamina).toBeGreaterThan(t.exhaustedRecoverAt);
+  });
+  it('udmattet er langsommere', () => {
+    const t = T();
+    const { a } = duel(t);
+    a.exhausted = true;
+    a.stamina = 5;
+    applyControls(a, ctrl({ attack: true, height: 1 }), t, []);
+    expect(a.stateDur).toBeCloseTo(t.hugWindup * t.exhaustedSlow);
+  });
+});
+
+describe('krop og død', () => {
+  it('lavt hug rammer benene, højt rammer oftest hoved eller arme', () => {
+    const lost = { head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false };
+    expect(['legL', 'legR']).toContain(pickPart('hug', -1, () => 0.1, lost));
+    expect(pickPart('hug', 1, () => 0.1, lost)).toBe('head');
+    expect(pickPart('hug', 1, () => 0.1, { ...lost, head: true })).toBe('torso');
+  });
+
+  const severRun = (height: Height, rolls: number[]) => {
+    const t = T({ severChance: 1, severMinDamage: 0 });
+    const { a, b } = duel(t);
+    let i = 0;
+    const ev = run([a, b], t, 1, (f, s) => (f === a && s === 0 ? ctrl({ attack: true, height }) : undefined), () => rolls[Math.min(i++, rolls.length - 1)]);
+    return { a, b, ev };
+  };
+
+  it('ben hugget af: ridderen styrter og er nedlagt', () => {
+    const { b, ev } = severRun(-1, [0.1, 0.0]);
+    expect(types(ev)).toContain('sever');
+    expect(b.lost.legL).toBe(true);
+    expect(b.state).toBe('down');
+  });
+  it('halshugning er død med det samme', () => {
+    const { b, ev } = severRun(1, [0.1, 0.0]);
+    expect(b.lost.head).toBe(true);
+    expect(b.state).toBe('dead');
+    expect(types(ev)).toContain('death');
+  });
+  it('skjoldarm af: kæmper videre uden blok', () => {
+    const { b } = severRun(1, [0.6, 0.0]);
+    expect(b.lost.shieldArm).toBe(true);
+    expect(b.state).toBe('ready');
+  });
+  it('en nedlagt ridder forbløder', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.lost.legL = true;
+    b.state = 'down';
+    const ev = run([a, b], t, t.bleedOut + 0.1, () => undefined);
+    expect(b.state).toBe('dead');
+    expect(ev.find((e) => e.type === 'death')).toMatchObject({ reason: 'forblødte' });
+  });
+  it('nådesstød dræber en nedlagt ridder', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.state = 'down';
+    const ev = run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: -1 }) : undefined));
+    expect(b.state).toBe('dead');
+    expect(ev.find((e) => e.type === 'death')).toMatchObject({ reason: 'fik nådesstødet' });
+  });
+  it('liv på nul dræber', () => {
+    const t = T({ hugHighDamage: 500 });
+    const { a, b } = duel(t);
+    run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
+    expect(b.state).toBe('dead');
+  });
+  it('uden sværdarm kan man ikke angribe', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    a.lost.swordArm = true;
+    run([a, b], t, 0.1, (f) => (f === a ? ctrl({ attack: true }) : undefined));
+    expect(a.state).toBe('ready');
+  });
+  it('Ravnen gør mere skade end en almindelig ridder', () => {
+    const t = T();
+    const hitWith = (dmg: number) => {
+      const a = makeFighter(1, 'A', { ...base, damage: dmg }, 0, 0, 0, t);
+      const b = makeFighter(2, 'B', base, 0, 1.6, Math.PI, t);
+      run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: 0 }) : undefined), () => 0.9);
+      return b.maxHp - b.hp;
+    };
+    expect(hitWith(1.15)).toBeCloseTo(hitWith(1) * 1.15);
+  });
+});

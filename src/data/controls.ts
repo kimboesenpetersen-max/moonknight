@@ -73,7 +73,7 @@ export const PAD = {
 
 /** Hjælpetekster, som de vises i spillet. */
 export const HELP = {
-  pad: { move: 'Venstre stick', height: 'Højre stick', block: 'RB', join: 'A', leave: 'Back' },
-  'kb-left': { move: 'WASD', height: 'R / F', block: 'Venstre Shift', join: 'Mellemrum', leave: '½' },
-  'kb-right': { move: 'Piletaster', height: 'PgUp / PgDn', block: 'Højre Shift', join: 'Enter', leave: 'Backspace' },
+  pad: { move: 'Venstre stick', height: 'Højre stick', attack: 'X', thrust: 'Y', block: 'RB', special: 'B', join: 'A', leave: 'Back' },
+  'kb-left': { move: 'WASD', height: 'R / F', attack: 'Mellemrum', thrust: 'E', block: 'V.Shift', special: 'Q', join: 'Mellemrum', leave: '½' },
+  'kb-right': { move: 'Pile', height: 'PgUp / PgDn', attack: 'Enter', thrust: 'Ø', block: 'H.Shift', special: '-', join: 'Enter', leave: 'Backspace' },
 } as const;

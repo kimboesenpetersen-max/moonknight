@@ -21,6 +21,11 @@ function webglOk(): boolean {
 
 function boot(): void {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
+  if (new URLSearchParams(location.search).has('poser')) {
+    for (const id of ['title', 'topbar', 'cards', 'ver']) document.getElementById(id)!.hidden = true;
+    void import('./debug/poser').then((m) => m.runPoser(canvas));
+    return;
+  }
   if (!webglOk()) {
     document.getElementById('fatal')!.hidden = false;
     document.getElementById('title')!.hidden = true;
@@ -29,7 +34,7 @@ function boot(): void {
   loadTuning();
   let game: Game;
   try {
-    game = new Game(canvas);
+    game = new Game(canvas, document.getElementById('floaters')!);
   } catch (err) {
     console.error(err);
     document.getElementById('fatal')!.hidden = false;

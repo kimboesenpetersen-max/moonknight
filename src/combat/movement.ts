@@ -22,6 +22,8 @@ export interface MoveIntent {
   moveX: number;
   moveY: number;
   blocking: boolean;
+  /** Låst mod en fjende: drej ikke efter stikket, og gå lige så hurtigt sidelæns. */
+  strafe?: boolean;
 }
 
 export function makeBody(x: number, z: number, facing: number, radius: number): Body {
@@ -47,11 +49,11 @@ export function turnToward(from: number, to: number, maxStep: number): number {
  */
 export function stepBody(b: Body, intent: MoveIntent, t: Tuning, dt: number): void {
   const mag = Math.min(1, Math.hypot(intent.moveX, intent.moveY));
-  if (mag > 0.01) {
+  if (mag > 0.01 && !intent.strafe) {
     const want = Math.atan2(intent.moveX, -intent.moveY);
     b.facing = turnToward(b.facing, want, t.turnRate * dt);
   }
-  const align = mag > 0.01 ? Math.max(0, Math.cos(wrapAngle(Math.atan2(intent.moveX, -intent.moveY) - b.facing))) : 0;
+  const align = intent.strafe ? 1 : mag > 0.01 ? Math.max(0, Math.cos(wrapAngle(Math.atan2(intent.moveX, -intent.moveY) - b.facing))) : 0;
   const speed = t.walkSpeed * mag * (intent.blocking ? t.blockMoveFactor : 1) * (0.3 + 0.7 * align);
   const tx = mag > 0.01 ? (intent.moveX / mag) * speed : 0;
   const tz = mag > 0.01 ? (-intent.moveY / mag) * speed : 0;

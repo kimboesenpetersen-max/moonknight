@@ -24,7 +24,7 @@ export function frameTargets(points: readonly { x: number; z: number }[], height
   const spreadX = (maxX - minX) / Math.max(0.6, Math.min(aspect, 2.4));
   const spreadZ = maxZ - minZ;
   const spread = Math.max(spreadX * 1.25, spreadZ);
-  const zoom = 1 + spread * 0.11;
+  const zoom = 1 + Math.max(0, spread - 2) * 0.13;
   return {
     pos: { x: cx, y: height * zoom, z: cz + distance * zoom },
     look: { x: cx, y: 1, z: cz - 0.5 },
