@@ -56,12 +56,10 @@ export function readPad(p: PadLike, deadzone: number): Controls {
   if (dx || dy) [x, y] = normalize(dx, dy);
   c.moveX = x;
   c.moveY = -y;
-  c.height = heightFromAxis(p.axes[3] ?? 0);
+  // Som originalen: én fire-knap (X); retningen afgør kampbevægelsen.
+  c.classic = true;
+  c.height = heightFromAxis(-c.moveY * 0.9);
   c.held.attack = btn(p, PAD.X);
-  c.held.thrust = btn(p, PAD.Y);
-  c.held.block = btn(p, PAD.RB) || btn(p, PAD.RT);
-  c.held.special = btn(p, PAD.B);
-  c.held.dodge = btn(p, PAD.A);
   c.held.join = btn(p, PAD.A) || btn(p, PAD.START);
   c.held.leave = btn(p, PAD.BACK);
   return c;

@@ -73,6 +73,10 @@ h1 {
 .fine { color: var(--dim); margin-top: 1.6em; font-size: 0.85em; }
 .howto { margin-top: 1.6em; display: grid; gap: 0.35em; font-size: 0.92em; color: var(--ink); max-width: 44em; }
 .howto b { color: #fff; }
+.moves { display: grid; grid-template-columns: repeat(3, minmax(0, 9em)); gap: 0.3em; justify-content: center; margin: 0.3em auto 0.4em; }
+.moves div { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0.3em 0.5em; font-size: 0.9em; display: flex; gap: 0.45em; align-items: center; }
+.moves div b { color: var(--red); font-size: 1.15em; min-width: 1em; text-align: center; }
+.moves .mid { border-color: var(--red); }
 
 #joinbar {
   position: fixed;

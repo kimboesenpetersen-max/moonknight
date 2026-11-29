@@ -41,6 +41,23 @@ const defs = [
   { key: 'stikStamina', label: 'Stik: udholdenhed', group: 'Stik', min: 0, max: 60, step: 1, value: 14 },
   { key: 'stikLunge', label: 'Stik: skridt frem (m/s)', group: 'Stik', min: 0, max: 8, step: 0.1, value: 3 },
 
+  // Udfald (↘), bagudstik (←) og kniv (↖)
+  { key: 'lungeWindup', label: 'Udfald: optræk (s)', group: 'Udfald, bagudstik og kniv', min: 0.05, max: 1.2, step: 0.01, value: 0.45 },
+  { key: 'lungeRecovery', label: 'Udfald: komme sig (s)', group: 'Udfald, bagudstik og kniv', min: 0.05, max: 1.5, step: 0.01, value: 0.6 },
+  { key: 'lungeDamage', label: 'Udfald: skade', group: 'Udfald, bagudstik og kniv', min: 1, max: 100, step: 1, value: 26 },
+  { key: 'lungeReach', label: 'Udfald: rækkevidde (m)', group: 'Udfald, bagudstik og kniv', min: 0.8, max: 5, step: 0.05, value: 2.9 },
+  { key: 'lungeLunge', label: 'Udfald: skridt frem (m/s)', group: 'Udfald, bagudstik og kniv', min: 0, max: 10, step: 0.1, value: 4.5 },
+  { key: 'lungeStamina', label: 'Udfald: udholdenhed', group: 'Udfald, bagudstik og kniv', min: 0, max: 60, step: 1, value: 18 },
+  { key: 'backstabWindup', label: 'Bagudstik: optræk (s)', group: 'Udfald, bagudstik og kniv', min: 0.05, max: 1, step: 0.01, value: 0.25 },
+  { key: 'backstabDamage', label: 'Bagudstik: skade', group: 'Udfald, bagudstik og kniv', min: 1, max: 100, step: 1, value: 16 },
+  { key: 'backstabReach', label: 'Bagudstik: rækkevidde (m)', group: 'Udfald, bagudstik og kniv', min: 0.5, max: 3, step: 0.05, value: 1.5 },
+  { key: 'knives', label: 'Knive pr. runde', group: 'Udfald, bagudstik og kniv', min: 0, max: 10, step: 1, value: 3 },
+  { key: 'knifeWindup', label: 'Kniv: optræk (s)', group: 'Udfald, bagudstik og kniv', min: 0.05, max: 1, step: 0.01, value: 0.28 },
+  { key: 'knifeRecovery', label: 'Kniv: komme sig (s)', group: 'Udfald, bagudstik og kniv', min: 0.05, max: 1, step: 0.01, value: 0.35 },
+  { key: 'knifeSpeed', label: 'Kniv: fart (m/s)', group: 'Udfald, bagudstik og kniv', min: 2, max: 30, step: 0.5, value: 12 },
+  { key: 'knifeDamage', label: 'Kniv: skade', group: 'Udfald, bagudstik og kniv', min: 1, max: 100, step: 1, value: 12 },
+  { key: 'knifeStamina', label: 'Kniv: udholdenhed', group: 'Udfald, bagudstik og kniv', min: 0, max: 60, step: 1, value: 8 },
+
   // Blok og parade
   { key: 'parryWindow', label: 'Parade-vindue (s)', group: 'Blok og parade', min: 0, max: 0.5, step: 0.01, value: 0.12 },
   { key: 'parryStagger', label: 'Vaklen efter parade (s)', group: 'Blok og parade', min: 0.1, max: 2, step: 0.05, value: 0.85 },
@@ -57,7 +74,6 @@ const defs = [
   { key: 'dodgeInvuln', label: 'Undvig: kan ikke rammes i (s)', group: 'Undvigelse', min: 0, max: 1, step: 0.01, value: 0.28 },
   { key: 'dodgeSpeed', label: 'Undvig: fart (m/s)', group: 'Undvigelse', min: 1, max: 12, step: 0.1, value: 5 },
   { key: 'dodgeStamina', label: 'Undvig: udholdenhed', group: 'Undvigelse', min: 0, max: 60, step: 1, value: 18 },
-  { key: 'classicAimWindow', label: 'Tastatur: tid til retning efter slå (s)', group: 'Styring', min: 0, max: 0.3, step: 0.01, value: 0.08 },
 
   // Udholdenhed
   { key: 'staminaMax', label: 'Udholdenhed: maks', group: 'Udholdenhed', min: 20, max: 300, step: 5, value: 100 },
@@ -91,9 +107,11 @@ const defs = [
   { key: 'aiBlockSkill', label: 'Blokerer rigtigt (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.6 },
   { key: 'aiParrySkill', label: 'Parerer (andel af blokke)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
   { key: 'aiDodge', label: 'Undviger i stedet for blok (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
+  { key: 'aiKnife', label: 'Kaster kniv pr. sekund (på afstand)', group: 'Computer-ridder', min: 0, max: 3, step: 0.05, value: 0.35 },
   { key: 'aiAggression', label: 'Angreb pr. sekund', group: 'Computer-ridder', min: 0, max: 4, step: 0.05, value: 0.9 },
 
   // Styring, krop og kamera
+  { key: 'aimSettle', label: 'Retning skal ligge fast i (s)', group: 'Styring', min: 0, max: 0.2, step: 0.01, value: 0.06 },
   { key: 'stickDeadzone', label: 'Stick-dødzone', group: 'Styring', min: 0, max: 0.5, step: 0.01, value: 0.18 },
   { key: 'knightRadius', label: 'Ridderens bredde (m)', group: 'Krop', min: 0.2, max: 1, step: 0.05, value: 0.55 },
   { key: 'stepLength', label: 'Skridtlængde (m)', group: 'Krop', min: 0.3, max: 2, step: 0.05, value: 0.85 },
@@ -112,7 +130,7 @@ export const DEFAULT_TUNING: Readonly<Tuning> = Object.fromEntries(defs.map((d) 
 /** Den levende værdi-tabel, som spillet læser hver frame. */
 export const tuning: Tuning = { ...DEFAULT_TUNING };
 
-const STORAGE_KEY = 'moonknight.tuning.v3';
+const STORAGE_KEY = 'moonknight.tuning.v4';
 
 function clamp(v: number, d: TuneDef) {
   return Math.min(d.max, Math.max(d.min, v));

@@ -5,7 +5,6 @@ import { deviceLabel, type DeviceId } from '../core/input';
 import { AI_KNIGHT, KNIGHTS, type KnightDef } from '../data/knights';
 import { AI_SLOT, type Combatant } from '../combat/match';
 
-const HEIGHT_NAMES = { 1: 'Høj', 0: 'Mellem', '-1': 'Lav' } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -92,7 +91,7 @@ export class Hud {
       } else {
         const h = helpFor(device);
         c.device.textContent = deviceLabel(device) + (inRound ? '' : ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}`);
-        c.help.innerHTML = `${h.attack} · ${h.block} · ${h.dodge} · ${h.special}`;
+        c.help.innerHTML = `<b>${h.move}</b> går · hold <b>${h.fire}</b> + retning: ↑ hug · → sving · ↘ udfald · ↗ stik · ↙ blok · ↓ undvig · ↖ kniv · ← bagud`;
       }
     });
   }
@@ -123,7 +122,7 @@ export class Hud {
     const connected = c.slot === AI_SLOT || this.game.snapshotConnected(c);
     const hpPct = Math.max(0, f.hp / f.maxHp) * 100;
     const stPct = Math.max(0, f.stamina / f.maxStamina) * 100;
-    const key = `${hpPct.toFixed(0)}|${stPct.toFixed(0)}|${f.state}|${f.blocking}|${f.height}|${f.exhausted}|${connected}|${this.game.match.wins[c.slot]}|${f.riposteTimer > 0}`;
+    const key = `${hpPct.toFixed(0)}|${stPct.toFixed(0)}|${f.state}|${f.blocking}|${f.height}|${f.exhausted}|${connected}|${this.game.match.wins[c.slot]}|${f.riposteTimer > 0}|${f.knives}`;
     if (key === card.key) return;
     card.key = key;
     card.hp.style.width = `${hpPct}%`;
@@ -140,7 +139,7 @@ export class Hud {
     else if (f.state === 'stagger') s = 'Vakler!';
     else if (f.state === 'dodge') s = 'Undviger!';
     else if (f.exhausted) s = 'Udmattet';
-    else s = f.blocking ? 'Blokerer (skulder og ned)' : `Garde: ${HEIGHT_NAMES[f.height]}`;
+    else s = f.blocking ? 'Blokerer (skulder og ned)' : `Knive: ${'🗡'.repeat(Math.max(0, f.knives)) || 'ingen'}`;
     if (!connected) s = 'Controller frakoblet, sæt den i igen';
     card.status.textContent = s;
   }

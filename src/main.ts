@@ -70,7 +70,7 @@ function boot(): void {
   soundBtn.addEventListener('click', () => setMuted(!game.sound.muted));
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) setMuted(!game.sound.muted); });
 
-  // Ctrl er slå-tasten, og Ctrl+W lukker fanen i alle browsere. Spørg, før spillet forsvinder.
+  // Spørg, før spillet forsvinder midt i en kamp (fx ved et fejltryk på Ctrl+W).
   addEventListener('beforeunload', (e) => {
     if (game.roster.count > 0) {
       e.preventDefault();

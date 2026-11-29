@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptyControls, type Controls, type Height } from '../src/core/input';
 import { DEFAULT_TUNING, type Tuning } from '../src/data/tuning';
-import { applyControls, makeFighter, moveFighter, pickPart, resolveBodies, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from '../src/combat/fighter';
+import { Match } from '../src/combat/match';
+import type { DeviceId } from '../src/core/input';
+import { applyControls, classicMove, makeFighter, moveFighter, pickPart, resolveBodies, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from '../src/combat/fighter';
 
 const base = { damage: 1, stamina: 1, hp: 1, speed: 1 };
 const T = (o: Partial<Tuning> = {}): Tuning => ({ ...DEFAULT_TUNING, severChance: 0, severWoundBonus: 0, ...o });
@@ -153,7 +155,7 @@ describe('blok', () => {
 });
 
 describe('parade og modstød', () => {
-  it('skjold løftet i sidste øjeblik parerer, angriberen vakler og modstødet gør stor skade', () => {
+  it('blok i sidste øjeblik parerer, angriberen vakler og modstødet gør stor skade', () => {
     const t = T();
     const { a, b } = duel(t);
     const windupSteps = Math.round(t.hugWindup * t.hugMidWindupFactor * 120);
@@ -167,19 +169,12 @@ describe('parade og modstød', () => {
     expect(b.riposteTimer).toBeGreaterThan(0);
 
     const hp = a.hp;
-    const ev2 = run([a, b], t, 0.5, (f, i) => (f === b && i === 0 ? ctrl({ special: true }) : undefined));
+    const ev2 = run([a, b], t, 0.5, (f, i) => (f === b && i === 0 ? ctrl({ attack: true }) : undefined));
     const hit = ev2.find((e) => e.type === 'hit');
     expect(hit && hit.type === 'hit' && hit.kind).toBe('riposte');
     expect(hp - a.hp).toBeGreaterThan(t.hugMidDamage);
   });
 
-  it('modstød uden parade virker ikke', () => {
-    const t = T();
-    const { a, b } = duel(t);
-    const ev = run([a, b], t, 0.2, (f, i) => (f === b && i === 0 ? ctrl({ special: true }) : undefined));
-    expect(types(ev)).toContain('noRiposte');
-    expect(b.state).toBe('ready');
-  });
 });
 
 describe('bevægelse på kamppladsen', () => {
@@ -229,84 +224,148 @@ describe('bevægelse på kamppladsen', () => {
   });
 });
 
-/** Klassisk tastaturstyring: x/y er retning på skærmen (x højre, y op = ind i billedet). */
-function kb(p: Partial<{ attack: boolean; attackHeld: boolean; defend: boolean; x: number; y: number }> = {}): Controls {
+/** Klassisk styring som originalen: én fire-knap + retning (x højre, y op = ind i billedet). */
+function kb(fire: boolean, x = 0, y = 0): Controls {
   const c = emptyControls();
   c.classic = true;
-  c.moveX = p.x ?? 0;
-  c.moveY = p.y ?? 0;
-  c.pressed.attack = !!p.attack;
-  c.held.attack = !!(p.attack || p.attackHeld);
-  c.held.block = !!p.defend;
+  c.moveX = x;
+  c.moveY = y;
+  c.held.attack = fire;
   return c;
 }
 
-describe('klassisk styring (tastatur, som originalen)', () => {
-  const firstSwing = (c: Controls) => {
+describe('én knap + retning (som originalen)', () => {
+  it('de otte retninger giver de otte kampbevægelser (vendt mod højre)', () => {
+    expect(classicMove(-1, 1)).toBe('knife');
+    expect(classicMove(0, 1)).toBe('chop');
+    expect(classicMove(1, 1)).toBe('thrustUp');
+    expect(classicMove(-1, 0)).toBe('backstab');
+    expect(classicMove(1, 0)).toBe('swing');
+    expect(classicMove(-1, -1)).toBe('block');
+    expect(classicMove(0, -1)).toBe('dodge');
+    expect(classicMove(1, -1)).toBe('lunge');
+    expect(classicMove(0, 0)).toBe('guard');
+  });
+
+  const firstSwing = (x: number, y: number) => {
     const t = T();
     const { a, b } = duel(t);
-    const ev = run([a, b], t, 0.8, (f, i) => (f === a ? (i < 20 ? { ...c, pressed: { ...c.pressed, attack: i === 0 && c.pressed.attack } } : undefined) : undefined));
+    const ev = run([a, b], t, 0.8, (f, i) => (f === a && i < 10 ? kb(true, x, y) : undefined));
     return ev.find((e) => e.type === 'swing');
   };
-  it('slå + op er højt hug, slå + ned er lavt hug', () => {
-    expect(firstSwing(kb({ attack: true, y: 1 }))).toMatchObject({ kind: 'hug', height: 1 });
-    expect(firstSwing(kb({ attack: true, y: -1 }))).toMatchObject({ kind: 'hug', height: -1 });
+  it('knap + op er hug oppefra, knap + frem er sving', () => {
+    expect(firstSwing(0, 1)).toMatchObject({ kind: 'hug', height: 1 });
+    expect(firstSwing(1, 0)).toMatchObject({ kind: 'hug', height: 0 });
   });
-  it('slå + frem mod modstanderen er stik, slå alene er mellemhug', () => {
-    expect(firstSwing(kb({ attack: true, x: 1 }))).toMatchObject({ kind: 'stik' });
-    expect(firstSwing(kb({ attack: true }))).toMatchObject({ kind: 'hug', height: 0 });
+  it('knap + skråt op frem er opadgående stik, skråt ned frem er udfald', () => {
+    expect(firstSwing(1, 1)).toMatchObject({ kind: 'stik', height: 1 });
+    expect(firstSwing(1, -1)).toMatchObject({ kind: 'lunge' });
   });
-  it('man står fast, mens man holder slå', () => {
+  it('retningen regnes fra ridderen: vendt mod venstre er frem = venstre', () => {
     const t = T();
     const { a, b } = duel(t);
-    run([a, b], t, 0.3, (f) => (f === a ? kb({ attackHeld: true, x: -1 }) : undefined));
-    expect(a.body.x).toBeCloseTo(0, 1);
+    const ev = run([a, b], t, 0.8, (f, i) => (f === b && i < 10 ? kb(true, -1, 0) : undefined));
+    expect(ev.find((e) => e.type === 'swing')).toMatchObject({ f: 2, kind: 'hug', height: 0 });
   });
-  it('forsvar + tilbage eller ned er blok, og man står fast imens', () => {
+  it('udfaldet rækker længere end et sving', () => {
     const t = T();
     const { a, b } = duel(t);
-    run([a, b], t, 0.1, (f) => (f === a ? kb({ defend: true, x: -1 }) : undefined));
+    b.body.x = t.hugReach + 0.6;
+    const ev = run([a, b], t, 1.2, (f, i) => (f === a && i < 10 ? kb(true, 1, -1) : undefined));
+    expect(ev.find((e) => e.type === 'hit')).toMatchObject({ kind: 'lunge' });
+  });
+  it('bagudstikket rammer den, der står bag ved', () => {
+    const t = T();
+    const a = makeFighter(1, 'A', base, 0, 0, 1, t);
+    const front = makeFighter(2, 'F', base, 1.15, 0, -1, t);
+    const behind = makeFighter(3, 'B', base, -1.3, 0, 1, t);
+    const ev = run([a, front, behind], t, 0.8, (f, i) => (f === a && i < 10 ? kb(true, -1, 0) : undefined));
+    expect(ev.find((e) => e.type === 'hit')).toMatchObject({ target: 3, kind: 'backstab' });
+  });
+  it('en skrå retning tastet som to taster bliver ikke til den første tasts bevægelse', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    // Shift + A (←) i to frames, derefter + S (↙ = blok).
+    const ev = run([a, b], t, 0.5, (f, i) => (f === a ? (i < 4 ? kb(true, -1, 0) : kb(true, -1, -1)) : undefined));
+    expect(ev.find((e) => e.type === 'swing')).toBeUndefined();
     expect(a.blocking).toBe(true);
+  });
+  it('man går ikke, mens man holder knappen', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    run([a, b], t, 0.3, (f) => (f === a ? kb(true, 0, 0) : undefined));
     expect(a.body.x).toBeCloseTo(0, 2);
-    run([a, b], t, 0.1, (f) => (f === a ? kb({ defend: true, y: -1 }) : undefined));
-    expect(a.blocking).toBe(true);
   });
-  it('lavt hug tages af forsvar + ned', () => {
+  it('knap + skråt ned tilbage er blok, og den tager et sving', () => {
     const t = T();
     const { a, b } = duel(t);
-    const ev = run([a, b], t, 1.2, (f, i) => (f === b ? kb({ defend: true, y: -1 }) : i === 48 ? ctrl({ attack: true, height: -1 }) : undefined));
+    const ev = run([a, b], t, 1.4, (f, i) => (f === b ? kb(true, 1, -1) : i === 48 ? ctrl({ attack: true, height: 0 }) : undefined));
+    expect(b.blocking).toBe(true);
     expect(types(ev)).toContain('block');
   });
-  it('forsvar + op undviger et slag oppefra, og det rammer ikke', () => {
+  it('knap + ned undviger et hug oppefra', () => {
     const t = T();
     const { a, b } = duel(t);
-    // A hugger oppefra; B undviger lige før hugget lander.
     const dodgeAt = Math.round((t.hugWindup - 0.1) * 120);
     const ev = run([a, b], t, 1, (f, i) => {
       if (f === a) return i === 0 ? ctrl({ attack: true, height: 1 }) : undefined;
-      return i >= dodgeAt && i < dodgeAt + 10 ? kb({ defend: true, y: 1 }) : undefined;
+      return i >= dodgeAt && i < dodgeAt + 10 ? kb(true, 0, -1) : undefined;
     });
     expect(types(ev)).toContain('dodge');
-    expect(types(ev)).toContain('evade');
     expect(types(ev)).not.toContain('hit');
     expect(b.hp).toBe(b.maxHp);
-    expect(b.body.z).toBeLessThan(-0.5);
-    expect(b.stamina).toBeLessThan(b.maxStamina);
+    expect(b.body.z).toBeGreaterThan(0.5); // ud mod skærmen
   });
-  it('holder man forsvar + op, undviger man kun én gang', () => {
+  it('holder man knap + ned, undviger man kun én gang', () => {
     const t = T();
     const { a, b } = duel(t);
-    const ev = run([a, b], t, 2, (f) => (f === a ? kb({ defend: true, y: 1 }) : undefined));
+    const ev = run([a, b], t, 2, (f) => (f === a ? kb(true, 0, -1) : undefined));
     expect(types(ev).filter((x) => x === 'dodge')).toHaveLength(1);
   });
-  it('controllerens A undviger', () => {
+  it('holder man knap + frem, svinger han igen og igen', () => {
     const t = T();
     const { a, b } = duel(t);
-    const c = emptyControls();
-    c.pressed.dodge = true;
-    const ev = run([a, b], t, 0.05, (f, i) => (f === a && i === 0 ? c : undefined));
-    expect(types(ev)).toContain('dodge');
-    expect(a.state).toBe('dodge');
+    b.body.x = 9;
+    const ev = run([a, b], t, 3, (f) => (f === a ? kb(true, 1, 0) : undefined));
+    expect(types(ev).filter((x) => x === 'swing').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('knive', () => {
+  const throwRun = (setup: (a: Fighter, b: Fighter) => void, bCtrl?: Controls) => {
+    const t = T();
+    const m = new Match(t, () => 0.9);
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
+    const [a, b] = m.fighters;
+    b.body.x = 4;
+    setup(a, b);
+    const ev: CombatEvent[] = [];
+    for (let i = 0; i < 90; i++) {
+      const map = new Map<DeviceId, Controls>([['pad-0', i < 6 ? kb(true, -1, 1) : kb(false)]]);
+      if (bCtrl) map.set('pad-1', bCtrl);
+      m.step(1 / 60, map, ev);
+    }
+    return { a, b, ev, t };
+  };
+  it('knap + skråt op tilbage kaster en kniv, der rammer på afstand', () => {
+    const { a, b, ev } = throwRun(() => {});
+    expect(a.knives).toBe(DEFAULT_TUNING.knives - 1);
+    expect(ev.find((e) => e.type === 'hit')).toMatchObject({ kind: 'knife', target: b.id });
+    expect(b.hp).toBeLessThan(b.maxHp);
+  });
+  it('en kniv kan blokeres', () => {
+    const { b, ev } = throwRun(() => {}, kb(true, 1, -1));
+    expect(types(ev)).toContain('knifeBlocked');
+    expect(b.hp).toBe(b.maxHp);
+  });
+  it('en kniv flyver forbi den, der står på en anden dybde', () => {
+    const { b } = throwRun((_a, b) => { b.body.z = 1.5; });
+    expect(b.hp).toBe(b.maxHp);
+  });
+  it('uden knive sker der intet', () => {
+    const { a, ev } = throwRun((a) => { a.knives = 0; });
+    expect(types(ev)).toContain('noKnife');
+    expect(a.knives).toBe(0);
   });
 });
 

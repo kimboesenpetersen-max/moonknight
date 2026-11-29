@@ -99,16 +99,15 @@ Manglende spillere styres af computeren, så der altid er 4 riddere på kortet. 
 - Spillere kan mikse frit, fx 3 controllere og 1 tastatur.
 - **Færre controllere end spillere er helt fint.** 4 spillere kan spille med 2 controllere og bare række dem videre. Controllere er ikke låst til en ridder: på kortet styrer enhver controller den ridder, der har tur. Ved en kamp viser skærmen "Ravnen: tryk A", og den første controller, der trykker, styrer Ravnen i den kamp.
 
-Gamepad-forslag til kamp:
-| Knap | Handling |
-|---|---|
-| Venstre stick | Bevæg |
-| Højre stick op/midt/ned | Vælg højde: højt / mellem / lavt (gælder både hug og blok) |
-| X / □ | Hug i valgt højde |
-| Y / △ | Stik |
-| RB / R1 (hold) | Blok i valgt højde, parér ved præcis timing |
-| B / ○ | Våbenets egen handling (spark, udfald osv.) |
-| A / ✕ | Rul (kun i let rustning) |
+Kampstyring (Kims valg, som originalen): **én knap**. Uden den går man; med den inde afgør retningen kampbevægelsen (vendt mod højre):
+
+| | | |
+|---|---|---|
+| ↖ Kast kniv | ↑ Hug oppefra (kan ikke blokeres) | ↗ Opadgående stik |
+| ← Bagudstik | (knappen alene) garde | → Sving |
+| ↙ Blok / parade (skulder og ned) | ↓ Undvig | ↘ Udfald |
+
+Knappen er X på controlleren og Shift på tastaturet (venstre Shift + WASD, højre Shift + pile).
 
 ### 6.1 Følelsen testes med hænderne
 - Alle tal for kampen (hastighed, skade, vinduer for parade, vægt, udholdenhed) samles ét sted.

@@ -42,12 +42,12 @@ describe('controller', () => {
     const c = readPad(pad([0, 0, 0, 0], [PAD.DPAD_RIGHT]), 0.15);
     expect(c.moveX).toBe(1);
   });
-  it('RB er blok, X er hug, A er tilmeld', () => {
-    const c = readPad(pad([0, 0, 0, -1], [PAD.RB, PAD.X, PAD.A]), 0.15);
-    expect(c.held.block).toBe(true);
+  it('én knap som originalen: X er fire, A er tilmeld', () => {
+    const c = readPad(pad([1, -1, 0, 0], [PAD.X, PAD.A]), 0.15);
+    expect(c.classic).toBe(true);
     expect(c.held.attack).toBe(true);
     expect(c.held.join).toBe(true);
-    expect(c.height).toBe(1);
+    expect(c.held.block).toBe(false);
   });
   it('tåler en controller med få akser og knapper', () => {
     const c = readPad({ axes: [], buttons: [] }, 0.15);
@@ -71,12 +71,13 @@ describe('tastatur', () => {
     expect(c.moveY).toBe(0);
     expect(c.held.join).toBe(false);
   });
-  it('tastaturet bruger klassisk styring: Ctrl slår, Shift forsvarer', () => {
-    const c = readKeyboard(KEY_LAYOUTS['kb-left'], new Set(['ControlLeft', 'ShiftLeft', 'KeyW']));
+  it('tastaturet: én knap (Shift) som originalen', () => {
+    const c = readKeyboard(KEY_LAYOUTS['kb-left'], new Set(['ShiftLeft', 'KeyW']));
     expect(c.classic).toBe(true);
     expect(c.held.attack).toBe(true);
-    expect(c.held.block).toBe(true);
     expect(c.moveY).toBe(1);
+    const r = readKeyboard(KEY_LAYOUTS['kb-right'], new Set(['ShiftRight']));
+    expect(r.held.attack).toBe(true);
   });
   it('ingen tast er bundet to steder på tværs af siderne', () => {
     const keys = (l: (typeof KEY_LAYOUTS)['kb-left']) =>

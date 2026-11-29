@@ -85,7 +85,7 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
   if (self.riposteTimer > 0 && self.state === 'ready') {
     brain.riposteDelay += dt;
     if (brain.riposteDelay > t.aiReaction * 0.6) {
-      c.pressed.special = true;
+      c.pressed.attack = true;
       brain.riposteDelay = 0;
       return c;
     }
@@ -101,7 +101,13 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     return c;
   }
 
-  // 4) Angreb.
+  // 4) Kast en kniv på afstand en gang imellem.
+  if (self.state === 'ready' && self.knives > 0 && dist > 3.2 && Math.abs(target.body.z - self.body.z) < t.depthReach * 0.6 && target.state !== 'down' && rnd() < t.aiKnife * dt) {
+    c.pressed.special = true;
+    return c;
+  }
+
+  // 5) Angreb.
   const inRange = dist <= hugReach * 0.95 && Math.abs(target.body.z - self.body.z) <= t.depthReach * 0.8; // Optrækket drejer ridderen selv mod målet.
   if (self.state === 'ready' && inRange) {
     const helpless = target.state === 'down' || target.state === 'stagger' || target.state === 'hitstun';
@@ -120,7 +126,7 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     }
   }
 
-  // 5) Bevægelse: hold afstand lige inden for rækkevidde, og ryk lidt frem og tilbage.
+  // 6) Bevægelse: hold afstand lige inden for rækkevidde, og ryk lidt frem og tilbage.
   brain.spacingTimer -= dt;
   if (brain.spacingTimer <= 0) {
     brain.spacing = 0.6 + rnd() * 0.55;

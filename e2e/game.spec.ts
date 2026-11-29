@@ -73,21 +73,22 @@ test('to spillere på ét tastatur', async ({ page }) => {
   expect(s.players[1].x).toBeLessThan(u0.x - 0.3);
   expect(s.players[1].dir).toBe(-1);
 
+  // Én knap + retning: Shift + skråt ned tilbage = blok.
   await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('KeyA');
   await page.keyboard.down('KeyS');
   await frames(page, 2);
   s = await snap(page);
   expect(s.players[0].blocking).toBe(true);
   await expect(page.locator('.card').first()).toContainText('Blokerer');
-  await page.keyboard.up('KeyS');
-  // Shift + op er en undvigelse ind i billedet.
+  await page.keyboard.up('KeyA');
+  // Shift + ned = undvig ud mod skærmen.
   const zBefore = (await snap(page)).players[0].z;
-  await page.keyboard.down('KeyW');
   await expect.poll(async () => (await snap(page)).players[0].state, { timeout: 10_000 }).toBe('dodge');
-  await page.keyboard.up('KeyW');
+  await page.keyboard.up('KeyS');
   await page.keyboard.up('ShiftLeft');
   await frames(page, 10);
-  expect((await snap(page)).players[0].z).toBeLessThan(zBefore - 0.3);
+  expect((await snap(page)).players[0].z).toBeGreaterThan(zBefore + 0.3);
 
   await page.keyboard.press('Backquote');
   await frames(page, 2);
@@ -107,12 +108,15 @@ test('controller: tilmeld, gå, blok, frakobl og sæt i igen', async ({ page }) 
   await expect(page.locator('.toast').first()).toBeVisible();
   const x0 = s.players[0].x;
 
-  await setPad(page, 0, { axes: [1, 0, 0, -1], press: [5] });
+  await setPad(page, 0, { axes: [1, 0, 0, 0] });
   await frames(page, 15);
   s = await snap(page);
   expect(s.players[0].x).toBeGreaterThan(x0 + 0.2);
+  // X inde + stick skråt ned tilbage = blok.
+  await setPad(page, 0, { axes: [-1, 1, 0, 0], press: [2] });
+  await frames(page, 3);
+  s = await snap(page);
   expect(s.players[0].blocking).toBe(true);
-  expect(s.players[0].height).toBe(1);
 
   await setPad(page, 0, null);
   await frames(page, 2);
@@ -257,27 +261,38 @@ test('duel: træf, blok, død, sejr og ny runde', async ({ page }) => {
   await page.keyboard.up('KeyD');
   await frames(page, 6);
 
-  // Uforsvaret mellemhug (venstre Ctrl): Ulven mister liv.
-  await page.keyboard.press('ControlLeft');
+  // Uforsvaret sving (venstre Shift + frem): Ulven mister liv.
+  const swing = async () => {
+    await page.keyboard.down('ShiftLeft');
+    await page.keyboard.down('KeyD');
+    await frames(page, 3);
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('ShiftLeft');
+  };
+  await swing();
   await expect.poll(async () => (await snap(page)).fighters[1].hp, { timeout: 30_000 }).toBeLessThan(100);
   const hpAfterHit = (await snap(page)).fighters[1].hp;
   await frames(page, 25);
 
-  // Ulven løfter skjoldet (højre Shift) i god tid; Ravnens hug bliver blokeret.
+  // Ulven blokerer (højre Shift + skråt ned tilbage = højre + ned) i god tid; Ravnens sving bliver blokeret.
   await page.keyboard.down('ShiftRight');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowDown');
   await frames(page, 8);
   const stBefore = (await snap(page)).fighters[1].stamina;
-  await page.keyboard.press('ControlLeft');
+  await swing();
   await frames(page, 25);
   let s = await snap(page);
   expect(s.fighters[1].hp).toBe(hpAfterHit);
   expect(s.fighters[1].stamina).toBeLessThan(stBefore);
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.up('ArrowRight');
   await page.keyboard.up('ShiftRight');
   await frames(page, 25);
 
   // Et dræbende hug afslutter runden.
   await page.evaluate(() => { const t = window.__moonknight!.tuning; t.hugMidDamage = 999; t.severChance = 0; });
-  await page.keyboard.press('ControlLeft');
+  await swing();
   await expect.poll(async () => (await snap(page)).phase, { timeout: 30_000 }).toBe('finish');
   s = await snap(page);
   expect(s.winner).toBe('Ravnen');

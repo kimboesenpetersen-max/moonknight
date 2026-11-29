@@ -5,7 +5,10 @@ import type { KnightMods } from '../data/knights';
 import type { Tuning } from '../data/tuning';
 
 export type FState = 'ready' | 'windup' | 'strike' | 'recover' | 'stagger' | 'hitstun' | 'dodge' | 'down' | 'dead';
-export type AttackKind = 'hug' | 'stik' | 'riposte';
+export type AttackKind = 'hug' | 'stik' | 'riposte' | 'lunge' | 'backstab' | 'knife';
+
+/** De otte kampbevægelser med fire-knappen holdt inde (som originalen). */
+export type ClassicMove = 'knife' | 'chop' | 'thrustUp' | 'backstab' | 'swing' | 'block' | 'dodge' | 'lunge' | 'guard';
 export type Part = 'head' | 'torso' | 'swordArm' | 'offArm' | 'legL' | 'legR';
 export const PARTS: readonly Part[] = ['head', 'torso', 'swordArm', 'offArm', 'legL', 'legR'];
 
@@ -14,6 +17,8 @@ export interface Attack {
   height: Height;
   /** Har ramt noget (krop, blok eller parade). Et sværdhug stopper ved første kontakt. */
   done: boolean;
+  /** Kniven er sluppet (kun knivkast). */
+  thrown?: boolean;
 }
 
 /**
@@ -60,8 +65,13 @@ export interface Fighter {
   buffered: { action: 'attack' | 'thrust' | 'special'; age: number } | null;
   /** Bevægelse fra stikket, gemt så fysikken kan bruge den i delskridt. */
   move: { x: number; y: number };
-  /** Klassisk styring: forsvarstast + op er allerede brugt til en undvigelse. */
-  dodgeLatch: boolean;
+  /** Klassisk styring: den bevægelse, der allerede er udført med denne retning (undvig og kniv gentages ikke). */
+  latch: ClassicMove | null;
+  /** Kastevåben tilbage i denne runde. */
+  knives: number;
+  /** Klassisk styring: retningen og hvor længe den har ligget fast (så skrå taster når at "lande"). */
+  aimMove: ClassicMove | null;
+  aimTime: number;
   /** Hvem der lagde ham ned eller dræbte ham. */
   killedBy: number | null;
   causeOfDeath: string;
@@ -80,6 +90,8 @@ export type CombatEvent =
   | { type: 'whiff'; f: number }
   | { type: 'dodge'; f: number }
   | { type: 'evade'; f: number; target: number }
+  | { type: 'noKnife'; f: number }
+  | { type: 'knifeBlocked'; target: number; x: number }
   | { type: 'noRiposte'; f: number };
 
 const none = (): Record<Part, boolean> => ({ head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false });
@@ -94,7 +106,7 @@ export function makeFighter(id: number, name: string, mods: KnightMods, x: numbe
     hp: maxHp, maxHp, stamina: maxStamina, maxStamina, exhausted: false,
     state: 'ready', stateTime: 0, stateDur: 0, attack: null, height: 0,
     blocking: false, blockTime: Infinity, riposteTimer: 0, regenDelay: 0,
-    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 }, dodgeLatch: false,
+    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 }, latch: null, knives: t.knives, aimMove: null, aimTime: 0,
     killedBy: null, causeOfDeath: '',
   };
 }
@@ -115,20 +127,52 @@ function slow(f: Fighter, t: Tuning): number {
   return (f.exhausted ? t.exhaustedSlow : 1) / f.mods.speed;
 }
 
+export interface KindStats {
+  windup: number;
+  active: number;
+  recovery: number;
+  damage: number;
+  reach: number;
+  stamina: number;
+  lunge: number;
+}
+
+/** Alle tal for et angreb ét sted (læses fra tune-panelet). */
+export function kindStats(kind: AttackKind, height: Height, t: Tuning): KindStats {
+  switch (kind) {
+    case 'riposte':
+      return { windup: t.riposteWindup, active: t.stikActive, recovery: t.stikRecovery * 0.7, damage: t.riposteDamage, reach: t.stikReach, stamina: t.stikStamina * 0.5, lunge: t.stikLunge };
+    case 'stik':
+      return { windup: t.stikWindup, active: t.stikActive, recovery: t.stikRecovery, damage: t.stikDamage, reach: t.stikReach, stamina: t.stikStamina, lunge: t.stikLunge };
+    case 'lunge':
+      return { windup: t.lungeWindup, active: t.stikActive, recovery: t.lungeRecovery, damage: t.lungeDamage, reach: t.lungeReach, stamina: t.lungeStamina, lunge: t.lungeLunge };
+    case 'backstab':
+      return { windup: t.backstabWindup, active: t.stikActive, recovery: t.stikRecovery, damage: t.backstabDamage, reach: t.backstabReach, stamina: t.stikStamina, lunge: 0 };
+    case 'knife':
+      return { windup: t.knifeWindup, active: 0.05, recovery: t.knifeRecovery, damage: t.knifeDamage, reach: 0, stamina: t.knifeStamina, lunge: 0 };
+    default:
+      return {
+        windup: t.hugWindup * (height === 0 ? t.hugMidWindupFactor : 1),
+        active: t.hugActive,
+        recovery: t.hugRecovery,
+        damage: height === 1 ? t.hugHighDamage : height === -1 ? t.hugLowDamage : t.hugMidDamage,
+        reach: t.hugReach,
+        stamina: t.hugStamina,
+        lunge: t.hugLunge,
+      };
+  }
+}
+
 export function windupFor(kind: AttackKind, height: Height, t: Tuning): number {
-  if (kind === 'riposte') return t.riposteWindup;
-  if (kind === 'stik') return t.stikWindup;
-  return t.hugWindup * (height === 0 ? t.hugMidWindupFactor : 1);
+  return kindStats(kind, height, t).windup;
 }
 
 export function damageFor(kind: AttackKind, height: Height, t: Tuning): number {
-  if (kind === 'riposte') return t.riposteDamage;
-  if (kind === 'stik') return t.stikDamage;
-  return height === 1 ? t.hugHighDamage : height === -1 ? t.hugLowDamage : t.hugMidDamage;
+  return kindStats(kind, height, t).damage;
 }
 
 export function reachFor(kind: AttackKind, t: Tuning): number {
-  return kind === 'hug' ? t.hugReach : t.stikReach;
+  return kindStats(kind, 0, t).reach;
 }
 
 function spend(f: Fighter, amount: number, t: Tuning, events: CombatEvent[]): void {
@@ -144,11 +188,28 @@ function spend(f: Fighter, amount: number, t: Tuning, events: CombatEvent[]): vo
 }
 
 function startAttack(f: Fighter, kind: AttackKind, t: Tuning, events: CombatEvent[]): void {
-  const height = kind === 'riposte' ? 0 : f.height;
-  f.attack = { kind, height, done: false };
-  spend(f, kind === 'hug' ? t.hugStamina : kind === 'stik' ? t.stikStamina : t.stikStamina * 0.5, t, events);
-  setState(f, 'windup', windupFor(kind, height, t) * (kind === 'riposte' ? 1 : slow(f, t)));
+  const height: Height = kind === 'riposte' || kind === 'backstab' || kind === 'knife' ? 0 : kind === 'lunge' ? -1 : f.height;
+  const st = kindStats(kind, height, t);
+  f.attack = { kind, height, done: kind === 'knife' };
+  if (kind === 'knife') f.knives--;
+  spend(f, st.stamina, t, events);
+  setState(f, 'windup', st.windup * (kind === 'riposte' ? 1 : slow(f, t)));
   f.riposteTimer = 0;
+}
+
+/** Læser spillerens (eller computerens) knapper og starter handlinger. */
+/**
+ * Klassisk styring som originalen: hold fire-knappen inde + retning = kampbevægelse
+ * (set fra ridderen, så "frem" er mod modstanderen):
+ *   ↖ kast kniv    ↑ hug oppefra   ↗ opadgående stik
+ *   ← bagudstik    (ingen) garde   → sving
+ *   ↙ blok/parade  ↓ undvig        ↘ udfald
+ */
+export function classicMove(fwd: number, up: number): ClassicMove {
+  const u = up > 0.5, d = up < -0.5, f = fwd > 0.5, b = fwd < -0.5;
+  if (u) return b ? 'knife' : f ? 'thrustUp' : 'chop';
+  if (d) return b ? 'block' : f ? 'lunge' : 'dodge';
+  return b ? 'backstab' : f ? 'swing' : 'guard';
 }
 
 /** Læser spillerens (eller computerens) knapper og starter handlinger. */
@@ -160,28 +221,13 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
     f.buffered = null;
     return;
   }
-  const classic = !!c?.classic;
-  const up = f.move.y > 0.5, down = f.move.y < -0.5;
-  const forward = f.move.x * f.body.dir > 0.5, back = f.move.x * f.body.dir < -0.5;
-  const defend = !!c?.held.block;
+  if (c?.classic) return applyClassic(f, c, t, events);
 
-  if (classic) {
-    // Som i originalen: retningen bestemmer handlingen. Forsvar + op = undvig,
-    // forsvar + tilbage/ned = blok med sværdet (parade, hvis det er i sidste øjeblik).
-    if (!defend || !up) f.dodgeLatch = false;
-    f.height = up ? 1 : down ? -1 : 0;
-    if (defend || c?.held.attack) { f.move.x = 0; f.move.y = 0; } // man står fast, mens man slår eller forsvarer
-    if (defend && up && !f.dodgeLatch && f.state === 'ready') {
-      f.dodgeLatch = true;
-      startDodge(f, c!.moveX, c!.moveY, t, events);
-      return;
-    }
-  } else {
-    f.height = c?.height ?? 0;
-    if (c?.pressed.dodge && f.state === 'ready') {
-      startDodge(f, c.moveX, c.moveY, t, events);
-      return;
-    }
+  // Direkte styring (computer-ridderen og tests): hver handling har sin egen knap.
+  f.height = c?.height ?? 0;
+  if (c?.pressed.dodge && f.state === 'ready') {
+    startDodge(f, c.moveX, c.moveY, t, events);
+    return;
   }
   if (c?.pressed.attack) f.buffered = { action: 'attack', age: 0 };
   else if (c?.pressed.thrust) f.buffered = { action: 'thrust', age: 0 };
@@ -190,35 +236,67 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
   if (f.state !== 'ready') return;
 
   const b = f.buffered;
-  if (b) {
+  if (b && !f.lost.swordArm) {
+    f.buffered = null;
     if (b.action === 'special') {
-      f.buffered = null;
-      if (f.riposteTimer > 0 && !f.lost.swordArm) startAttack(f, 'riposte', t, events);
-      else events.push({ type: 'noRiposte', f: f.id });
-      if (f.state !== 'ready') return;
-    } else if (!f.lost.swordArm) {
-      // Klassisk: vent et øjeblik på retningen, hvis man trykkede slå før retningen.
-      const aimed = up || down || forward || back;
-      if (classic && b.action === 'attack' && !aimed && b.age < t.classicAimWindow) {
-        f.blocking = false;
-        return;
-      }
-      f.buffered = null;
-      let kind: AttackKind = b.action === 'attack' ? 'hug' : 'stik';
-      if (classic && b.action === 'attack') {
-        kind = forward && !up && !down ? 'stik' : 'hug';
-        f.height = up ? 1 : down ? -1 : 0;
-      }
-      // Lige efter en parade bliver ethvert angreb til et lynhurtigt modstød.
-      startAttack(f, f.riposteTimer > 0 ? 'riposte' : kind, t, events);
+      // Kast kniv.
+      if (f.knives > 0) startAttack(f, 'knife', t, events);
+      else events.push({ type: 'noKnife', f: f.id });
       return;
     }
+    // Lige efter en parade bliver ethvert angreb til et lynhurtigt modstød.
+    startAttack(f, f.riposteTimer > 0 ? 'riposte' : b.action === 'attack' ? 'hug' : 'stik', t, events);
+    return;
   }
 
-  const wantBlock = defend && !(classic && up);
+  const wantBlock = !!c?.held.block;
   if (wantBlock && !f.blocking) f.blockTime = 0;
   if (!wantBlock) f.blockTime = Infinity;
   f.blocking = wantBlock;
+}
+
+function applyClassic(f: Fighter, c: Controls, t: Tuning, events: CombatEvent[]): void {
+  const fire = c.held.attack;
+  if (!fire) {
+    f.latch = null;
+    f.aimMove = null;
+    f.blocking = false;
+    f.blockTime = Infinity;
+    f.height = 0;
+    return;
+  }
+  // Med fire-knappen inde går man ikke; retningen er en kampbevægelse.
+  f.move.x = 0;
+  f.move.y = 0;
+  const move = classicMove(c.moveX * f.body.dir, c.moveY);
+  if (move !== f.aimMove) {
+    f.aimMove = move;
+    f.aimTime = 0;
+  }
+  f.height = move === 'chop' || move === 'thrustUp' ? 1 : move === 'lunge' ? -1 : 0;
+
+  const wantBlock = move === 'block' && f.state === 'ready';
+  if (wantBlock && !f.blocking) f.blockTime = 0;
+  if (!wantBlock) f.blockTime = Infinity;
+  f.blocking = wantBlock;
+  if (move !== f.latch && (f.latch === 'dodge' || f.latch === 'knife')) f.latch = null;
+
+  if (f.state !== 'ready' || move === 'guard' || move === 'block') return;
+  // Vent et øjeblik, så en skrå retning på tastaturet når at lande (A så S er ↙, ikke ←).
+  if (f.aimTime < t.aimSettle) return;
+  // Undvig og kniv kræver en ny bevægelse; angreb gentages, så længe man holder.
+  if ((move === 'dodge' || move === 'knife') && f.latch === move) return;
+  f.latch = move;
+  if (move === 'dodge') return startDodge(f, 0, -1, t, events);
+  if (f.lost.swordArm) return;
+  if (move === 'knife') {
+    if (f.knives > 0) startAttack(f, 'knife', t, events);
+    else events.push({ type: 'noKnife', f: f.id });
+    return;
+  }
+  const kind: AttackKind = move === 'chop' || move === 'swing' ? 'hug' : move === 'thrustUp' ? 'stik' : move === 'lunge' ? 'lunge' : 'backstab';
+  // Lige efter en parade bliver ethvert angreb til et lynhurtigt modstød.
+  startAttack(f, f.riposteTimer > 0 && kind !== 'backstab' ? 'riposte' : kind, t, events);
 }
 
 /** Undvigelse: et hurtigt spring (som standard ind i billedet), hvor man ikke kan rammes et øjeblik. */
@@ -243,6 +321,7 @@ function startDodge(f: Fighter, mx: number, my: number, t: Tuning, events: Comba
 /** Fremskriver timere: optræk → hug → komme sig, vaklen, udholdenhed og forblødning. */
 export function updateFighter(f: Fighter, dt: number, t: Tuning, events: CombatEvent[]): void {
   f.stateTime += dt;
+  f.aimTime += dt;
   if (f.blocking) f.blockTime += dt;
   if (f.riposteTimer > 0) f.riposteTimer = Math.max(0, f.riposteTimer - dt);
   if (f.buffered) {
@@ -268,14 +347,14 @@ export function updateFighter(f: Fighter, dt: number, t: Tuning, events: CombatE
     switch (f.state) {
       case 'windup': {
         const a = f.attack!;
-        setState(f, 'strike', a.kind === 'hug' ? t.hugActive : t.stikActive);
+        setState(f, 'strike', kindStats(a.kind, a.height, t).active);
         events.push({ type: 'swing', f: f.id, kind: a.kind, height: a.height });
         break;
       }
       case 'strike': {
         const a = f.attack!;
         if (!a.done) events.push({ type: 'whiff', f: f.id });
-        setState(f, 'recover', (a.kind === 'hug' ? t.hugRecovery : t.stikRecovery) * (a.kind === 'riposte' ? 0.7 : slow(f, t)));
+        setState(f, 'recover', kindStats(a.kind, a.height, t).recovery * (a.kind === 'riposte' ? 1 : slow(f, t)));
         break;
       }
       default:
@@ -329,7 +408,7 @@ export function moveFighter(f: Fighter, target: Fighter | null, t: Tuning, dt: n
     b.vz *= k;
   }
   if (st === 'strike' && f.attack && f.stateTime < dt * 1.5) {
-    b.vx += b.dir * (f.attack.kind === 'hug' ? t.hugLunge : t.stikLunge);
+    b.vx += b.dir * kindStats(f.attack.kind, f.attack.height, t).lunge;
   }
   b.x += b.vx * dt;
   b.z += b.vz * dt;
@@ -384,8 +463,9 @@ function kill(f: Fighter, by: number | null, reason: string, events: CombatEvent
 export function pickPart(kind: AttackKind, height: Height, rnd: () => number, lost: Record<Part, boolean>): Part {
   const r = rnd();
   let p: Part;
+  if (kind === 'backstab' || kind === 'knife') return 'torso';
   if (kind !== 'hug') {
-    // Stik og modstød går efter hoved og krop.
+    // Stik, udfald og modstød går efter hoved og krop (udfaldet efter benene).
     p = height === 1 ? (r < 0.55 ? 'head' : 'torso') : height === -1 ? (r < 0.6 ? (r < 0.3 ? 'legL' : 'legR') : 'torso') : r < 0.15 ? 'head' : 'torso';
   } else if (height === 1) {
     p = r < 0.4 ? 'head' : r < 0.55 ? 'swordArm' : r < 0.7 ? 'offArm' : 'torso';
@@ -407,14 +487,15 @@ const PART_LABEL: Record<Part, string> = {
  */
 export function resolveStrikes(fighters: readonly Fighter[], t: Tuning, rnd: () => number, events: CombatEvent[]): void {
   for (const f of fighters) {
-    if (f.state !== 'strike' || !f.attack || f.attack.done) continue;
+    if (f.state !== 'strike' || !f.attack || f.attack.done || f.attack.kind === 'knife') continue;
     const a = f.attack;
     const reach = reachFor(a.kind, t);
     let best: Fighter | null = null;
     let bestD = Infinity;
     for (const g of fighters) {
       if (g === f || g.state === 'dead') continue;
-      const ahead = (g.body.x - f.body.x) * f.body.dir;
+      // Bagudstikket rammer bag ved ridderen.
+      const ahead = (g.body.x - f.body.x) * f.body.dir * (a.kind === 'backstab' ? -1 : 1);
       // Kun det, der står foran sværdet og på næsten samme dybde, kan rammes.
       if (ahead < -g.body.radius * 0.5 || ahead > reach + g.body.radius * 0.5) continue;
       if (Math.abs(g.body.z - f.body.z) > t.depthReach) continue;
@@ -511,4 +592,42 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
   g.attack = null;
   setState(g, 'hitstun', t.hitstun);
   g.body.vx = nx * t.knockback;
+}
+
+/**
+ * En kastet kniv rammer ridderen g. Den kan blokeres (hvis han vender mod den) eller
+ * undviges. En kniv hugger aldrig lemmer af, men kan give nådesstødet.
+ */
+export function knifeHit(g: Fighter, owner: number, ownerMods: KnightMods, dirX: number, t: Tuning, rnd: () => number, events: CombatEvent[]): 'pass' | 'blocked' | 'hit' {
+  if (g.state === 'dead') return 'pass';
+  if (g.state === 'dodge' && g.stateTime < t.dodgeInvuln) {
+    events.push({ type: 'evade', f: g.id, target: owner });
+    return 'pass';
+  }
+  if (g.state === 'down') {
+    events.push({ type: 'hit', f: owner, target: g.id, part: 'torso', damage: g.hp, kind: 'knife', height: 0, open: true });
+    kill(g, owner, 'fik nådesstødet', events);
+    return 'hit';
+  }
+  if (g.blocking && g.state === 'ready' && g.body.dir === -Math.sign(dirX)) {
+    g.stamina = Math.max(0, g.stamina - t.knifeDamage * 0.5);
+    g.regenDelay = t.staminaRegenDelay;
+    events.push({ type: 'knifeBlocked', target: g.id, x: g.body.x });
+    return 'blocked';
+  }
+  const part: Part = rnd() < 0.25 && !g.lost.head ? 'head' : 'torso';
+  const damage = t.knifeDamage * ownerMods.damage * (part === 'head' ? t.headMultiplier : 1) * (1 - t.armorReduction);
+  g.hp -= damage;
+  events.push({ type: 'hit', f: owner, target: g.id, part, damage, kind: 'knife', height: 0, open: false });
+  g.wounds[part]++;
+  if (g.hp <= 0) {
+    kill(g, owner, part === 'head' ? 'fik en kniv i visiret' : 'fik en kniv i brystet', events);
+    return 'hit';
+  }
+  if (g.state === 'ready' || g.state === 'recover' || g.state === 'windup') {
+    g.attack = null;
+    setState(g, 'hitstun', t.hitstun * 0.6);
+    g.body.vx = Math.sign(dirX) * t.knockback * 0.3;
+  }
+  return 'hit';
 }

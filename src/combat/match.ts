@@ -5,7 +5,17 @@ import type { Controls, DeviceId } from '../core/input';
 import { AI_KNIGHT, KNIGHTS, type KnightDef } from '../data/knights';
 import type { Tuning } from '../data/tuning';
 import { aiControls, aiTarget, makeBrain, type Brain } from './ai';
-import { applyControls, isStanding, makeFighter, moveFighter, resolveBodies, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from './fighter';
+import { applyControls, isStanding, knifeHit, makeFighter, moveFighter, resolveBodies, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from './fighter';
+
+/** En kastet kniv i luften. */
+export interface Knife {
+  owner: number;
+  x: number;
+  z: number;
+  vx: number;
+  age: number;
+  spin: number;
+}
 
 export type Phase = 'lobby' | 'fight' | 'finish' | 'between';
 
@@ -39,6 +49,8 @@ export class Match {
   roundStarted = false;
   /** Pladser, der venter på deres tur, i rækkefølge. */
   queue: number[] = [];
+  /** Knive i luften. */
+  knives: Knife[] = [];
   private entrants: Entrant[] = [];
   private champion: number | null = null;
 
@@ -110,6 +122,7 @@ export class Match {
     this.phaseTime = 0;
     this.winner = null;
     this.roundStarted = true;
+    this.knives = [];
     const pair = this.pickPair();
     const list = pair.map((slot) => ({ def: KNIGHTS[slot], slot, device: this.entrants.find((e) => e.slot === slot)!.device as DeviceId | null }));
     if (list.length === 1) list.push({ def: AI_KNIGHT, slot: AI_SLOT, device: null });
@@ -141,9 +154,41 @@ export class Match {
       }
       resolveBodies(fs, this.t.arenaHalfWidth, this.t.arenaHalfDepth);
       resolveStrikes(fs, this.t, this.rnd, events);
+      this.spawnKnives();
+      this.flyKnives(h, events);
     }
     this.phaseTime += dt;
     this.updatePhase();
+  }
+
+  /** Et knivkast slippes, når kastet når sit rammeøjeblik. */
+  private spawnKnives(): void {
+    for (const f of this.fighters) {
+      const a = f.attack;
+      if (f.state !== 'strike' || !a || a.kind !== 'knife' || a.thrown) continue;
+      a.thrown = true;
+      this.knives.push({ owner: f.id, x: f.body.x + f.body.dir * 0.4, z: f.body.z, vx: f.body.dir * this.t.knifeSpeed, age: 0, spin: 0 });
+    }
+  }
+
+  private flyKnives(h: number, events: CombatEvent[]): void {
+    for (const k of this.knives) {
+      const x0 = k.x;
+      k.x += k.vx * h;
+      k.age += h;
+      k.spin += h * 25;
+      for (const c of this.combatants) {
+        const g = c.fighter;
+        if (g.id === k.owner || g.state === 'dead') continue;
+        if (Math.abs(g.body.z - k.z) > this.t.depthReach) continue;
+        const lo = Math.min(x0, k.x) - g.body.radius * 0.5, hi = Math.max(x0, k.x) + g.body.radius * 0.5;
+        if (g.body.x < lo || g.body.x > hi) continue;
+        const owner = this.byId(k.owner);
+        const r = knifeHit(g, k.owner, owner?.def.mods ?? { damage: 1, stamina: 1, hp: 1, speed: 1 }, k.vx, this.t, this.rnd, events);
+        if (r !== 'pass') { k.age = 99; break; }
+      }
+    }
+    this.knives = this.knives.filter((k) => k.age < 2 && Math.abs(k.x) < this.t.arenaHalfWidth + 3);
   }
 
   private updatePhase(): void {

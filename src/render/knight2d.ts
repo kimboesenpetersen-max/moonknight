@@ -81,6 +81,27 @@ interface Swing { w: Partial<Joints>; s: Partial<Joints> }
 
 /** Optræk (w) og slutstilling (s) for hvert angreb. */
 function swing(kind: AttackKind, h: Height): Swing {
+  if (kind === 'lunge') {
+    // Udfald: langt, lavt stik med hele kroppen.
+    return {
+      w: { sArm: -0.4, sElbow: 1.8, sword: 0.1, lean: 0.0, thighN: 0.3, thighF: -0.3, hipY: 0.9 },
+      s: { sArm: 1.15, sElbow: 0.05, sword: 0.05, lean: 0.6, hipY: 0.74, thighN: 1.05, kneeN: -1.0, thighF: -0.75, kneeF: -0.1 },
+    };
+  }
+  if (kind === 'backstab') {
+    // Bagudstik: klingen vendes og stødes bagud.
+    return {
+      w: { sArm: 0.9, sElbow: 1.1, sword: -0.3, lean: 0.1 },
+      s: { sArm: -0.95, sElbow: 0.15, sword: -0.75, lean: -0.2, thighN: -0.1, thighF: -0.45 },
+    };
+  }
+  if (kind === 'knife') {
+    // Knivkast med den frie arm; sværdet holdes i garde.
+    return {
+      w: { hArm: 2.9, hElbow: 0.7, lean: -0.1, thighN: 0.25, thighF: -0.3 },
+      s: { hArm: 1.3, hElbow: 0.05, lean: 0.25, thighN: 0.45, thighF: -0.4 },
+    };
+  }
   if (kind !== 'hug') {
     const up = kind === 'riposte' ? 0 : h * 0.35;
     return {
@@ -684,4 +705,14 @@ export function limbAnchor(r: Rig, part: Exclude<Part, 'torso'>): P {
     case 'offArm': return r.shH;
     default: return r.hip;
   }
+}
+
+/** En kastet kniv (lokalt: midt i kniven, spidsen mod +x). */
+export function drawKnife(ctx: CanvasRenderingContext2D, lineW: number): void {
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = lineW;
+  ctx.strokeStyle = OUT;
+  poly(ctx, [-0.02, -0.025, 0.2, 0.0, -0.02, 0.025], '#cfd3da');
+  poly(ctx, [-0.03, -0.05, -0.01, -0.05, -0.01, 0.05, -0.03, 0.05], '#9a7a3a');
+  poly(ctx, [-0.13, -0.017, -0.03, -0.017, -0.03, 0.017, -0.13, 0.017], '#3a2416');
 }

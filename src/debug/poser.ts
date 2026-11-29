@@ -17,8 +17,8 @@ export function runPoser(canvas: HTMLCanvasElement): void {
     ['garde', {}], ['garde høj', { height: 1 }], ['garde lav', { height: -1 }], ['blok', { blocking: true }], ['undvig', { state: 'dodge', progress: 0.5 }], ['går', { walk: 1, walkPhase: 1.3 }],
     ['højt optræk', { state: 'windup', attackKind: 'hug', attackHeight: 1, progress: 1 }], ['højt hug', { state: 'strike', attackKind: 'hug', attackHeight: 1, progress: 1 }],
     ['mellem optræk', { state: 'windup', attackKind: 'hug', attackHeight: 0, progress: 1 }], ['mellemhug', { state: 'strike', attackKind: 'hug', attackHeight: 0, progress: 1 }],
-    ['lavt optræk', { state: 'windup', attackKind: 'hug', attackHeight: -1, progress: 1 }], ['lavt hug', { state: 'strike', attackKind: 'hug', attackHeight: -1, progress: 1 }],
-    ['stik optræk', { state: 'windup', attackKind: 'stik', attackHeight: 0, progress: 1 }], ['stik', { state: 'strike', attackKind: 'stik', attackHeight: 0, progress: 1 }],
+    ['udfald', { state: 'strike', attackKind: 'lunge', attackHeight: -1, progress: 1 }], ['bagudstik', { state: 'strike', attackKind: 'backstab', progress: 1 }],
+    ['kniv optræk', { state: 'windup', attackKind: 'knife', progress: 1 }], ['opad stik', { state: 'strike', attackKind: 'stik', attackHeight: 1, progress: 1 }],
     ['vakler', { state: 'stagger' }], ['på knæ', { state: 'down', lost: { ...none, swordArm: true } }], ['ben af', { state: 'down', lost: { ...none, legL: true } }], ['død', { state: 'dead' }],
   ];
   if (new URLSearchParams(location.search).has('big')) {
@@ -36,7 +36,7 @@ export function runPoser(canvas: HTMLCanvasElement): void {
   poses.forEach(([label, p], i) => {
     const col = i % cols, row = Math.floor(i / cols);
     const pose = { ...base, ...p };
-    const r = solve(targetPose(pose), !['stagger', 'down', 'dead'].includes(pose.state));
+    const r = solve(targetPose(pose), !['stagger', 'down', 'dead'].includes(pose.state) && pose.attackKind !== 'knife');
     ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (col * cw + cw * 0.4), dpr * (row * ch + ch * 0.88));
     drawKnight(ctx, r, palette(KNIGHTS[i % 4]), pose.lost, 0.022);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

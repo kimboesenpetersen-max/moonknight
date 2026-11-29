@@ -8,7 +8,7 @@ import type { CombatEvent, FState, Fighter, Part } from './combat/fighter';
 import { AI_SLOT, Match, type Combatant } from './combat/match';
 import { tuning } from './data/tuning';
 import { Effects, Trail } from './render/effects2d';
-import { dampPose, drawKnight, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
+import { dampPose, drawKnife, drawKnight, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
 import { Stage } from './render/stage';
 import { Floaters, type WorldPos } from './ui/floaters';
 
@@ -187,7 +187,7 @@ export class Game {
     switch (e.type) {
       case 'swing': {
         const f = fOf(e.f);
-        if (f) this.sound.whoosh(e.kind === 'hug' && e.height !== 0, this.pan(f));
+        if (f) this.sound.whoosh((e.kind === 'hug' && e.height !== 0) || e.kind === 'lunge', this.pan(f));
         break;
       }
       case 'hit': {
@@ -202,6 +202,7 @@ export class Game {
         this.addShake(0.5 + e.damage / 40);
         this.sound.flesh(e.damage > 25, this.pan(g));
         if (e.kind === 'riposte') this.floaters.add('MODSTØD!', p, 'gold');
+        else if (e.kind === 'backstab') this.floaters.add('BAGUDSTIK!', p, 'gold');
         else if (e.open) this.floaters.add('ÅBEN!', p, 'red');
         break;
       }
@@ -259,6 +260,21 @@ export class Game {
         this.floaters.add(SEVER_TEXT[e.part] ?? '', { x: g.body.x, y: 2.4, z: g.body.z }, 'red');
         break;
       }
+      case 'knifeBlocked': {
+        const g = fOf(e.target);
+        if (!g) break;
+        this.fx.sparksAt(g.body.x, 1.35, g.body.z, 10, false);
+        this.sound.clang(this.pan(g));
+        this.floaters.add('AFVÆRGET', { x: g.body.x, y: 2.3, z: g.body.z }, 'small');
+        break;
+      }
+      case 'noKnife': {
+        const f = fOf(e.f), c = m.byId(e.f);
+        if (!f || c?.slot === AI_SLOT) break;
+        this.sound.deny(this.pan(f));
+        this.floaters.add('Ingen knive tilbage', { x: f.body.x, y: 2.35, z: f.body.z }, 'small');
+        break;
+      }
       case 'dodge': {
         const f = fOf(e.f);
         if (!f) break;
@@ -281,6 +297,7 @@ export class Game {
         if (!g) break;
         this.sound.death(this.pan(g));
         if (e.reason === 'fik nådesstødet') this.floaters.add('NÅDESSTØD', { x: g.body.x, y: 1.2, z: g.body.z }, 'red');
+        if (e.reason.startsWith('fik en kniv')) this.floaters.add('KNIV!', { x: g.body.x, y: 2.0, z: g.body.z }, 'red');
         if (e.reason === 'forblødte') this.floaters.add('FORBLØDTE', { x: g.body.x, y: 1.0, z: g.body.z }, 'small');
         this.events.onChange?.();
         break;
@@ -296,7 +313,7 @@ export class Game {
         const f = fOf(e.f), c = m.byId(e.f);
         if (!f || c?.slot === AI_SLOT) break;
         this.sound.deny(this.pan(f));
-        this.floaters.add('B virker kun lige efter en parade', { x: f.body.x, y: 2.35, z: f.body.z }, 'small');
+        this.floaters.add('For træt til at undvige', { x: f.body.x, y: 2.35, z: f.body.z }, 'small');
         break;
       }
     }
@@ -334,7 +351,7 @@ export class Game {
     };
     dampPose(v.joints, targetPose(pose), poseRate(pose), dt);
     // Begge hænder på tohåndssværdet, undtagen når han vakler, ligger ned eller mangler en arm.
-    const grip = !f.lost.swordArm && !f.lost.offArm && !['stagger', 'down', 'dead', 'hitstun'].includes(f.state);
+    const grip = !f.lost.swordArm && !f.lost.offArm && !['stagger', 'down', 'dead', 'hitstun'].includes(f.state) && f.attack?.kind !== 'knife';
     v.rig = solve(v.joints, grip);
     const active = !f.lost.swordArm && (f.state === 'strike' || (f.state === 'windup' && f.stateDur > 0 && f.stateTime / f.stateDur > 0.85));
     const tip = this.worldOf(f, v.rig.tip);
@@ -415,6 +432,17 @@ export class Game {
         },
       });
     }
+    for (const k of this.match.knives) {
+      items.push({
+        z: k.z,
+        draw: () => {
+          st.enter(k.x, k.z, k.vx > 0 ? 1 : -1);
+          ctx.translate(0, 1.35);
+          ctx.rotate(-k.spin);
+          drawKnife(ctx, LINE);
+        },
+      });
+    }
     items.sort((a, b) => a.z - b.z);
     for (const it of items) it.draw(st);
     this.fx.drawAir(st);
@@ -447,6 +475,7 @@ export class Game {
         blocking: f.blocking,
         height: f.height,
         lost: Object.entries(f.lost).filter(([, v]) => v).map(([k]) => k),
+        knives: f.knives,
         connected: this.snapshotConnected(c),
       };
     };
