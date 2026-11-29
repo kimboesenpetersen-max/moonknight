@@ -34,7 +34,7 @@ Tastaturet styres "klassisk" som originalen: retningen, du holder, bestemmer sla
 - **F2** åbner tune-panelet: *alle* tal for kampen (tider, skade, parade-vindue, udholdenhed, computerens evner, kamera og følelse) kan justeres med skydere, mens man spiller. *Gem* husker dem i browseren, og *Kopiér tal* giver dem videre.
 - **M** slår lyd til og fra. Dobbeltklik på billedet skifter fuld skærm.
 - Vises en controller ikke? Tryk på en knap på den. Browsere viser først controllere, når der er trykket.
-- `?poser` efter adressen viser ridderen i alle kampstillinger (til udvikling).
+- `?poser` efter adressen viser ridderen i alle kampstillinger, og `?poser&big` viser alle fem riddere i stort format (til udvikling).
 
 ## Udvikling
 

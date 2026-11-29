@@ -5,6 +5,7 @@ import type { Height } from '../core/input';
 import type { AttackKind, FState, Part } from '../combat/fighter';
 
 export interface KnightLook {
+  id?: string;
   tabard: number;
   plume: number;
   armor: number;
@@ -298,6 +299,7 @@ export function solve(j: Joints, grip = false): Rig {
 // ---------- Tegning ----------
 
 const OUT = '#0c0709';
+const BONE = '#e2d3b4';
 const hex = (c: number, k = 1) => {
   const r = Math.min(255, ((c >> 16) & 255) * k), g = Math.min(255, ((c >> 8) & 255) * k), b = Math.min(255, (c & 255) * k);
   return `rgb(${r | 0},${g | 0},${b | 0})`;
@@ -307,12 +309,17 @@ export interface Palette {
   armor: string;
   armorDark: string;
   armorLight: string;
+  armorShade: string;
   cloth: string;
   clothDark: string;
+  clothLight: string;
   plume: string;
+  plumeDark: string;
+  mail: string;
   dark: string;
   steel: string;
   eyes: string | null;
+  emblem: string;
 }
 
 export function palette(c: KnightLook, flash = 0): Palette {
@@ -320,34 +327,24 @@ export function palette(c: KnightLook, flash = 0): Palette {
   return {
     armor: f(hex(c.armor)),
     armorDark: f(hex(c.armor, 0.62)),
-    armorLight: f(hex(c.armor, 1.35)),
+    armorLight: f(hex(c.armor, 1.4)),
+    armorShade: f(hex(c.armor, 0.8)),
     cloth: f(hex(c.tabard)),
-    clothDark: f(hex(c.tabard, 0.6)),
+    clothDark: f(hex(c.tabard, 0.55)),
+    clothLight: f(hex(c.tabard, 1.3)),
     plume: hex(c.plume),
+    plumeDark: hex(c.plume, 0.6),
+    mail: f(hex(c.armor, 0.7)),
     dark: '#151012',
     steel: '#cfd3da',
     eyes: c.eyes ? hex(c.eyes) : null,
+    emblem: c.id ?? '',
   };
 }
 
 function mixRed(rgb: string, k: number): string {
   const m = rgb.match(/\d+/g)!.map(Number);
   return `rgb(${(m[0] + (255 - m[0]) * k * 0.7) | 0},${(m[1] * (1 - k * 0.6)) | 0},${(m[2] * (1 - k * 0.6)) | 0})`;
-}
-
-/** En tilspidset plade mellem to punkter. */
-function seg(ctx: CanvasRenderingContext2D, a: P, b: P, wa: number, wb: number, fill: string): void {
-  const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1e-6;
-  const nx = -dy / l, ny = dx / l;
-  ctx.beginPath();
-  ctx.moveTo(a.x + nx * wa, a.y + ny * wa);
-  ctx.lineTo(b.x + nx * wb, b.y + ny * wb);
-  ctx.lineTo(b.x - nx * wb, b.y - ny * wb);
-  ctx.lineTo(a.x - nx * wa, a.y - ny * wa);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.stroke();
 }
 
 function poly(ctx: CanvasRenderingContext2D, pts: number[], fill: string, stroke = true): void {
@@ -368,6 +365,17 @@ function joint(ctx: CanvasRenderingContext2D, p: P, r: number, fill: string): vo
   ctx.stroke();
 }
 
+function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, w: number): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Transformer, så tegningen følger en vinkel (lokal y = op langs vinklen). */
 function at(ctx: CanvasRenderingContext2D, p: P, angleFromUp: number, draw: () => void): void {
   ctx.save();
@@ -377,41 +385,210 @@ function at(ctx: CanvasRenderingContext2D, p: P, angleFromUp: number, draw: () =
   ctx.restore();
 }
 
+/** Lokal ramme for et lem: a i (0,0) og b nedad ad -y. Giver længden. */
+function frame(ctx: CanvasRenderingContext2D, a: P, b: P, draw: (len: number) => void): void {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const ang = Math.atan2(dx, -dy);
+  at(ctx, a, -ang, () => draw(Math.hypot(dx, dy)));
+}
+
+/** En rustningsplade langs et lem med lys kant foran og skygge bagtil. */
+function plate(ctx: CanvasRenderingContext2D, len: number, wa: number, wb: number, pal: Palette, far: boolean): void {
+  const base = far ? pal.armorDark : pal.armor;
+  poly(ctx, [-wa, 0, wa, 0, wb, -len, -wb, -len], base);
+  if (!far) {
+    poly(ctx, [wa * 0.35, -0.02, wa * 0.8, -0.02, wb * 0.8, -len + 0.02, wb * 0.35, -len + 0.02], pal.armorLight, false);
+    poly(ctx, [-wa * 0.85, -0.02, -wa * 0.5, -0.02, -wb * 0.5, -len + 0.02, -wb * 0.85, -len + 0.02], pal.armorShade, false);
+  }
+}
+
+/** Ben: lårplade, knæbule med vinge, skinneben og leddelt jernsko. */
+function drawLeg(ctx: CanvasRenderingContext2D, hip: P, knee: P, foot: P, pal: Palette, far: boolean): void {
+  frame(ctx, hip, knee, (l) => plate(ctx, l, 0.11, 0.09, pal, far));
+  frame(ctx, knee, foot, (l) => {
+    plate(ctx, l, 0.088, 0.07, pal, far);
+    line(ctx, [0.0, -0.06, 0.0, -l + 0.06], far ? pal.armorShade : pal.armorLight, 0.012);
+  });
+  // Knæbule
+  ctx.save();
+  ctx.translate(knee.x, knee.y);
+  poly(ctx, [0.02, 0.07, 0.11, 0.0, 0.02, -0.07, -0.05, 0.0], far ? pal.armorShade : pal.armorLight);
+  ctx.restore();
+  joint(ctx, knee, 0.065, far ? pal.armorDark : pal.armor);
+  // Jernsko med lameller
+  const fx = foot.x, fy = foot.y;
+  poly(ctx, [fx - 0.07, fy, fx + 0.2, fy, fx + 0.15, fy + 0.07, fx + 0.04, fy + 0.11, fx - 0.07, fy + 0.11], far ? '#0f0b0c' : pal.dark);
+  line(ctx, [fx + 0.03, fy + 0.11, fx + 0.06, fy + 0.0], pal.armorShade, 0.01);
+  line(ctx, [fx + 0.09, fy + 0.08, fx + 0.11, fy + 0.0], pal.armorShade, 0.01);
+}
+
+/** Arm: overarm, albuebule, underarm og handske. */
+function drawArm(ctx: CanvasRenderingContext2D, sh: P, el: P, hand: P, pal: Palette, far: boolean): void {
+  frame(ctx, sh, el, (l) => plate(ctx, l, 0.075, 0.065, pal, far));
+  frame(ctx, el, hand, (l) => {
+    plate(ctx, l, 0.065, 0.058, pal, far);
+    // Handskens krave
+    poly(ctx, [-0.075, -l + 0.07, 0.075, -l + 0.07, 0.06, -l + 0.01, -0.06, -l + 0.01], far ? pal.armorShade : pal.armorLight);
+  });
+  // Albuebule (vifteformet)
+  frame(ctx, el, hand, () => {
+    poly(ctx, [-0.02, 0.05, -0.1, 0.0, -0.02, -0.06, 0.04, 0.0], far ? pal.armorShade : pal.armorLight);
+  });
+  joint(ctx, el, 0.055, far ? pal.armorDark : pal.armor);
+  joint(ctx, hand, 0.055, pal.dark);
+}
+
+/** Skulderplade i lag (kun den forreste skulder ses). */
+function drawPauldron(ctx: CanvasRenderingContext2D, sh: P, torsoAngle: number, pal: Palette): void {
+  at(ctx, sh, torsoAngle, () => {
+    // To lameller under en kuplet skulderplade, lidt frem over armen.
+    const lame = (y: number, w: number, h: number, fill: string) => {
+      ctx.beginPath();
+      ctx.moveTo(-w + 0.02, y);
+      ctx.quadraticCurveTo(0.02, y + h * 2, w + 0.02, y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.stroke();
+    };
+    lame(-0.17, 0.1, 0.045, pal.armorShade);
+    lame(-0.12, 0.12, 0.05, pal.armorShade);
+    lame(-0.075, 0.145, 0.08, pal.armor);
+    line(ctx, [-0.06, -0.005, 0.07, -0.01], pal.armorLight, 0.016);
+  });
+}
+
+/** Våbenmærke på brystet: ravn, ulv, tyr, slange eller kranie. Tegnes i lokale koordinater (ca. 0,14 m). */
+function drawEmblem(ctx: CanvasRenderingContext2D, id: string): void {
+  ctx.save();
+  ctx.fillStyle = BONE;
+  ctx.strokeStyle = BONE;
+  ctx.lineWidth = 0.018;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  switch (id) {
+    case 'ravnen': // Ravn i profil med spredte vinger
+      ctx.moveTo(-0.07, 0.0); ctx.lineTo(0.02, 0.02); ctx.lineTo(0.06, 0.05); ctx.lineTo(0.09, 0.035);
+      ctx.lineTo(0.06, 0.02); ctx.lineTo(0.03, -0.02); ctx.lineTo(-0.02, -0.035); ctx.lineTo(-0.08, -0.06);
+      ctx.lineTo(-0.05, -0.02); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-0.02, 0.01); ctx.lineTo(-0.06, 0.08); ctx.lineTo(0.0, 0.05); ctx.lineTo(0.03, 0.09); ctx.lineTo(0.02, 0.01); ctx.closePath(); ctx.fill();
+      break;
+    case 'ulven': // Ulvehoved med spidse ører
+      ctx.moveTo(-0.06, 0.07); ctx.lineTo(-0.03, 0.02); ctx.lineTo(0.02, 0.03); ctx.lineTo(0.04, 0.08); ctx.lineTo(0.05, 0.01);
+      ctx.lineTo(0.1, -0.03); ctx.lineTo(0.05, -0.05); ctx.lineTo(0.0, -0.08); ctx.lineTo(-0.05, -0.03); ctx.closePath(); ctx.fill();
+      break;
+    case 'tyren': // Tyrehoved med horn
+      ctx.moveTo(-0.04, 0.03); ctx.lineTo(0.04, 0.03); ctx.lineTo(0.03, -0.05); ctx.lineTo(0.0, -0.08); ctx.lineTo(-0.03, -0.05); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-0.04, 0.03); ctx.quadraticCurveTo(-0.11, 0.03, -0.09, 0.09); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0.04, 0.03); ctx.quadraticCurveTo(0.11, 0.03, 0.09, 0.09); ctx.stroke();
+      break;
+    case 'slangen': // Slange i S-form med hoved og kløvet tunge
+      ctx.lineWidth = 0.022;
+      ctx.moveTo(0.03, 0.075); ctx.bezierCurveTo(-0.1, 0.07, -0.08, 0.0, 0.0, 0.0); ctx.bezierCurveTo(0.08, 0.0, 0.09, -0.07, -0.07, -0.085); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0.05, 0.078, 0.032, 0.022, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 0.008;
+      ctx.beginPath(); ctx.moveTo(0.08, 0.08); ctx.lineTo(0.11, 0.08); ctx.lineTo(0.125, 0.095); ctx.moveTo(0.11, 0.08); ctx.lineTo(0.125, 0.068); ctx.stroke();
+      ctx.fillStyle = '#1a0d0f'; ctx.beginPath(); ctx.arc(0.056, 0.085, 0.006, 0, Math.PI * 2); ctx.fill();
+      break;
+    default: // Kranie
+      ctx.arc(0, 0.02, 0.06, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-0.035, -0.06, 0.07, 0.05);
+      ctx.fillStyle = '#1a0d0f';
+      ctx.beginPath(); ctx.arc(-0.022, 0.02, 0.016, 0, Math.PI * 2); ctx.arc(0.022, 0.02, 0.016, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-0.004, -0.02, 0.008, 0.02);
+  }
+  ctx.restore();
+}
+
 export function drawHead(ctx: CanvasRenderingContext2D, pal: Palette): void {
-  // Spandhjelm set fra siden, i lokale koordinater (0,0 = midt i hovedet, vendt mod højre).
-  poly(ctx, [-0.16, -0.17, 0.17, -0.17, 0.18, 0.12, 0.08, 0.2, -0.12, 0.2, -0.17, 0.1], pal.armor);
-  poly(ctx, [-0.04, 0.2, 0.06, 0.2, 0.0, 0.27], pal.armorDark);
-  // Visir-sprække
+  // Tøndehjelm set fra siden. Lokalt: (0,0) = midt i hovedet, vendt mod højre.
+  // Fjerbusk bagerst (bag hjelmen).
+  const feather = (x: number, y: number, len: number, bend: number, col: string) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x - len * 0.3, y + len * 0.9, x - len * (0.9 + bend), y + len * 0.75);
+    ctx.quadraticCurveTo(x - len * 0.35, y + len * 0.45, x + 0.03, y);
+    ctx.closePath();
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.stroke();
+  };
+  feather(-0.02, 0.22, 0.34, 0.25, pal.plumeDark);
+  feather(0.0, 0.23, 0.38, 0.0, pal.plume);
+  feather(0.02, 0.22, 0.28, -0.2, pal.plume);
+  // Hjelmen
+  ctx.beginPath();
+  ctx.moveTo(-0.16, -0.18);
+  ctx.lineTo(0.18, -0.18);
+  ctx.lineTo(0.19, 0.1);
+  ctx.quadraticCurveTo(0.17, 0.2, 0.06, 0.22);
+  ctx.lineTo(-0.08, 0.22);
+  ctx.quadraticCurveTo(-0.17, 0.2, -0.18, 0.08);
+  ctx.closePath();
+  ctx.fillStyle = pal.armor;
+  ctx.fill();
+  ctx.stroke();
+  // Lys kant foran og skygge bagtil
+  poly(ctx, [0.11, -0.16, 0.16, -0.16, 0.17, 0.1, 0.12, 0.12], pal.armorLight, false);
+  poly(ctx, [-0.16, -0.16, -0.11, -0.16, -0.12, 0.12, -0.16, 0.08], pal.armorShade, false);
+  // Forstærket pande og næse-kryds
+  poly(ctx, [-0.17, 0.045, 0.19, 0.045, 0.19, 0.085, -0.175, 0.085], pal.armorShade);
+  poly(ctx, [0.15, -0.17, 0.2, -0.17, 0.2, 0.09, 0.15, 0.09], pal.armor);
+  // Visir-sprækker
   ctx.fillStyle = pal.eyes ?? pal.dark;
-  ctx.fillRect(0.06, 0.02, 0.12, 0.035);
+  ctx.fillRect(0.06, 0.0, 0.09, 0.035);
+  ctx.fillRect(0.06, -0.012, 0.09, 0.008);
   if (pal.eyes) {
     ctx.save();
     ctx.shadowColor = pal.eyes;
-    ctx.shadowBlur = 12;
-    ctx.fillRect(0.09, 0.02, 0.07, 0.035);
+    ctx.shadowBlur = 14;
+    ctx.fillRect(0.08, 0.0, 0.06, 0.035);
     ctx.restore();
   }
-  // Åndehuller
+  // Åndehuller og nitter
   ctx.fillStyle = pal.dark;
-  for (let i = 0; i < 3; i++) ctx.fillRect(0.12, -0.06 - i * 0.04, 0.04, 0.015);
-  // Fjerbusk
-  ctx.lineWidth *= 0.7;
-  poly(ctx, [-0.02, 0.24, -0.08, 0.5, -0.26, 0.52, -0.14, 0.38, -0.32, 0.36, -0.12, 0.25], pal.plume);
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) ctx.fillRect(0.155 + k * 0.022, -0.06 - i * 0.035, 0.012, 0.012);
+  ctx.fillStyle = pal.armorLight;
+  for (const [x, y] of [[-0.12, 0.065], [-0.04, 0.065], [0.04, 0.065], [-0.13, -0.14], [0.11, -0.14]]) {
+    ctx.beginPath();
+    ctx.arc(x, y, 0.011, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Halskrave
+  poly(ctx, [-0.12, -0.17, 0.13, -0.17, 0.15, -0.24, -0.13, -0.24], pal.armorShade);
 }
 
 function drawSword(ctx: CanvasRenderingContext2D, pal: Palette): void {
   // Tohåndssværd. Lokalt: sværdhånden i (0,0), klingen op ad y, langt fæste nedad.
   poly(ctx, [-0.04, 0.08, 0.04, 0.08, 0.034, BLADE - 0.12, 0.0, BLADE, -0.034, BLADE - 0.12], pal.steel);
-  ctx.save();
-  ctx.strokeStyle = 'rgba(80,85,95,0.9)';
-  ctx.beginPath();
-  ctx.moveTo(0, 0.14);
-  ctx.lineTo(0, BLADE - 0.2);
-  ctx.stroke();
-  ctx.restore();
-  poly(ctx, [-0.2, 0.05, 0.2, 0.05, 0.22, 0.1, -0.22, 0.1], '#9a7a3a');
+  poly(ctx, [0.0, 0.1, 0.034, 0.1, 0.028, BLADE - 0.13, 0.0, BLADE - 0.03], '#eef0f4', false);
+  line(ctx, [0, 0.14, 0, BLADE - 0.22], 'rgba(80,85,95,0.9)', 0.012);
+  // Parérstang med let nedadbøjede ender
+  poly(ctx, [-0.2, 0.1, -0.18, 0.06, 0.18, 0.06, 0.2, 0.1, 0.17, 0.11, 0.15, 0.095, -0.15, 0.095, -0.17, 0.11], '#9a7a3a');
+  joint(ctx, { x: 0, y: 0.08 }, 0.03, '#b8944a');
+  // Fæste med læderviklinger
   poly(ctx, [-0.028, -GRIP - 0.12, 0.028, -GRIP - 0.12, 0.028, 0.05, -0.028, 0.05], '#3a2416');
-  joint(ctx, { x: 0, y: -GRIP - 0.15 }, 0.045, '#9a7a3a');
+  for (let y = -GRIP - 0.1; y < 0.04; y += 0.05) line(ctx, [-0.028, y, 0.028, y + 0.03], '#5a3a22', 0.01);
+  // Kugleformet knop
+  joint(ctx, { x: 0, y: -GRIP - 0.16 }, 0.048, '#9a7a3a');
+}
+
+/** Kappe med flænset kant, der svajer. */
+function drawCape(ctx: CanvasRenderingContext2D, r: Rig, pal: Palette): void {
+  const top = { x: r.neck.x - 0.13, y: r.neck.y - 0.04 };
+  const sway = Math.sin(r.aTorso) * 0.25;
+  const bx = r.hip.x - 0.36 - sway, by = r.hip.y - 0.6;
+  const pts = [top.x + 0.1, top.y, top.x, top.y];
+  // Flænset kant
+  const n = 6;
+  for (let i = 0; i <= n; i++) {
+    const k = i / n;
+    const x = bx + k * 0.38, y = by + (i % 2 ? 0.07 : 0) + k * 0.05;
+    pts.push(x, y);
+  }
+  pts.push(r.hip.x + 0.0, r.hip.y + 0.1);
+  poly(ctx, pts, pal.clothDark);
+  line(ctx, [top.x + 0.02, top.y - 0.05, bx + 0.12, by + 0.1], 'rgba(0,0,0,0.35)', 0.02);
 }
 
 /**
@@ -420,36 +597,40 @@ function drawSword(ctx: CanvasRenderingContext2D, pal: Palette): void {
  */
 export function drawKnight(ctx: CanvasRenderingContext2D, r: Rig, pal: Palette, lost: Record<Part, boolean>, lineW: number, swordOut = true): void {
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   ctx.lineWidth = lineW;
   ctx.strokeStyle = OUT;
 
-  // Kappe bag ved
-  const capeTop = { x: r.neck.x - 0.12, y: r.neck.y - 0.05 };
-  const sway = Math.sin(r.aTorso) * 0.2;
-  poly(ctx, [capeTop.x, capeTop.y, r.hip.x - 0.32 - sway, r.hip.y - 0.55, r.hip.x - 0.05, r.hip.y - 0.5, r.hip.x - 0.02, r.hip.y + 0.1], pal.clothDark);
+  drawCape(ctx, r, pal);
 
-  // Bageste ben (mørkere)
-  if (!lost.legR) {
-    seg(ctx, r.hip, r.kneeF, 0.1, 0.085, pal.armorDark);
-    seg(ctx, r.kneeF, r.footF, 0.085, 0.07, pal.armorDark);
-    poly(ctx, [r.footF.x - 0.06, r.footF.y, r.footF.x + 0.17, r.footF.y, r.footF.x + 0.13, r.footF.y + 0.08, r.footF.x - 0.06, r.footF.y + 0.09], pal.dark);
-  }
-  // Den frie arm bag kroppen.
-  if (!lost.offArm) {
-    seg(ctx, r.shH, r.elH, 0.075, 0.065, pal.armorDark);
-    seg(ctx, r.elH, r.handH, 0.065, 0.055, pal.armorDark);
-    joint(ctx, r.handH, 0.06, pal.dark);
-  }
+  // Bageste ben og den frie arm (mørkere, bag kroppen)
+  if (!lost.legR) drawLeg(ctx, r.hip, r.kneeF, r.footF, pal, true);
+  if (!lost.offArm) drawArm(ctx, r.shH, r.elH, r.handH, pal, true);
 
-  // Krop: brystplade og våbenkjortel
+  // Krop: ringbrynje, brystplade, våbenkjortel med mærke, bælte
   at(ctx, r.hip, r.aTorso, () => {
-    poly(ctx, [-0.2, 0.0, 0.18, 0.0, 0.22, 0.45, 0.14, 0.6, -0.16, 0.6, -0.22, 0.4], pal.armor);
-    poly(ctx, [-0.21, -0.02, 0.19, -0.02, 0.22, 0.38, -0.22, 0.38], pal.cloth);
-    poly(ctx, [-0.2, -0.02, 0.18, -0.02, 0.15, -0.36, -0.17, -0.36], pal.cloth);
-    poly(ctx, [-0.2, 0.0, 0.19, 0.0, 0.19, 0.06, -0.2, 0.06], '#2a1b12');
-    ctx.fillStyle = pal.armorLight;
-    ctx.fillRect(0.1, 0.42, 0.06, 0.14);
-    poly(ctx, [-0.03, 0.1, 0.03, 0.1, 0.03, 0.34, -0.03, 0.34], pal.plume, false);
+    // Ringbrynjeskørt under kjortlen
+    poly(ctx, [-0.2, 0.02, 0.19, 0.02, 0.2, -0.4, -0.21, -0.4], pal.mail);
+    ctx.fillStyle = pal.armorDark;
+    for (let y = -0.37; y < 0; y += 0.04) for (let x = -0.18 + ((y * 100) % 2 ? 0.02 : 0); x < 0.18; x += 0.04) ctx.fillRect(x, y, 0.018, 0.012);
+    // Brystplade
+    poly(ctx, [-0.2, 0.0, 0.18, 0.0, 0.23, 0.42, 0.15, 0.6, -0.16, 0.6, -0.22, 0.4], pal.armor);
+    poly(ctx, [0.14, 0.05, 0.2, 0.05, 0.23, 0.41, 0.16, 0.56, 0.12, 0.5], pal.armorLight, false);
+    // Våbenkjortel foran (overkrop og skød med flænset kant)
+    poly(ctx, [-0.21, -0.02, 0.2, -0.02, 0.22, 0.4, -0.22, 0.4], pal.cloth);
+    poly(ctx, [0.13, 0.0, 0.2, 0.0, 0.21, 0.38, 0.15, 0.38], pal.clothLight, false);
+    const hem = [-0.21, -0.02, 0.19, -0.02];
+    for (let i = 0; i <= 6; i++) hem.push(0.17 - i * 0.063, -0.36 - (i % 2 ? 0.05 : 0));
+    poly(ctx, hem, pal.cloth);
+    // Bælte med spænde
+    poly(ctx, [-0.21, -0.01, 0.21, -0.01, 0.21, 0.06, -0.21, 0.06], '#2a1b12');
+    poly(ctx, [0.08, -0.02, 0.15, -0.02, 0.15, 0.07, 0.08, 0.07], '#9a7a3a');
+    // Våbenmærke på brystet
+    ctx.save();
+    ctx.translate(0.02, 0.23);
+    ctx.scale(1.15, 1.15);
+    drawEmblem(ctx, pal.emblem);
+    ctx.restore();
   });
 
   // Hoved
@@ -457,25 +638,19 @@ export function drawKnight(ctx: CanvasRenderingContext2D, r: Rig, pal: Palette, 
     at(ctx, r.head, r.aTorso, () => drawHead(ctx, pal));
   } else {
     joint(ctx, r.neck, 0.08, '#6a0a0a');
+    joint(ctx, { x: r.neck.x, y: r.neck.y + 0.02 }, 0.035, BONE);
   }
-
 
   // Forreste ben
-  if (!lost.legL) {
-    seg(ctx, r.hip, r.kneeN, 0.11, 0.09, pal.armor);
-    joint(ctx, r.kneeN, 0.075, pal.armorLight);
-    seg(ctx, r.kneeN, r.footN, 0.09, 0.075, pal.armor);
-    poly(ctx, [r.footN.x - 0.06, r.footN.y, r.footN.x + 0.18, r.footN.y, r.footN.x + 0.14, r.footN.y + 0.09, r.footN.x - 0.06, r.footN.y + 0.1], pal.dark);
-  }
+  if (!lost.legL) drawLeg(ctx, r.hip, r.kneeN, r.footN, pal, false);
 
-  // Sværdarm forrest
+  // Sværdarm forrest med skulderplade
   if (!lost.swordArm) {
-    joint(ctx, r.shS, 0.12, pal.armorLight);
-    seg(ctx, r.shS, r.elS, 0.08, 0.07, pal.armor);
-    joint(ctx, r.elS, 0.06, pal.armorLight);
-    seg(ctx, r.elS, r.hand, 0.07, 0.06, pal.armor);
     if (swordOut) at(ctx, r.hand, Math.PI - r.aSword, () => drawSword(ctx, pal));
-    joint(ctx, r.hand, 0.065, pal.dark);
+    drawArm(ctx, r.shS, r.elS, r.hand, pal, false);
+    drawPauldron(ctx, r.shS, r.aTorso, pal);
+  } else {
+    joint(ctx, r.shS, 0.08, '#6a0a0a');
   }
 }
 
@@ -487,20 +662,17 @@ export function drawLimb(ctx: CanvasRenderingContext2D, part: Exclude<Part, 'tor
   const o = { x: 0, y: 0 };
   if (part === 'head') {
     drawHead(ctx, pal);
-    joint(ctx, { x: 0, y: -0.17 }, 0.06, '#6a0a0a');
+    joint(ctx, { x: 0, y: -0.2 }, 0.06, '#6a0a0a');
   } else if (part === 'legL' || part === 'legR') {
-    const k = { x: 0, y: -THIGH }, f = { x: 0.05, y: -THIGH - SHIN };
-    seg(ctx, o, k, 0.11, 0.09, pal.armor);
-    seg(ctx, k, f, 0.09, 0.075, pal.armor);
-    poly(ctx, [f.x - 0.06, f.y, f.x + 0.18, f.y, f.x + 0.14, f.y - 0.09, f.x - 0.06, f.y - 0.1], pal.dark);
+    drawLeg(ctx, o, { x: 0, y: -THIGH }, { x: 0.05, y: -THIGH - SHIN }, pal, false);
     joint(ctx, o, 0.08, '#6a0a0a');
+    joint(ctx, o, 0.035, BONE);
   } else {
     const e = { x: 0, y: -UPPER }, h = { x: 0.05, y: -UPPER - FORE };
-    seg(ctx, o, e, 0.08, 0.07, pal.armor);
-    seg(ctx, e, h, 0.07, 0.06, pal.armor);
     if (part === 'swordArm') at(ctx, h, Math.PI * 0.85, () => drawSword(ctx, pal));
-    else joint(ctx, h, 0.06, pal.dark);
+    drawArm(ctx, o, e, h, pal, false);
     joint(ctx, o, 0.07, '#6a0a0a');
+    joint(ctx, o, 0.03, BONE);
   }
 }
 

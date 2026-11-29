@@ -1,5 +1,5 @@
 // Fejlsøgning: ?poser viser ridderen i alle kampstillinger side om side.
-import { KNIGHTS } from '../data/knights';
+import { AI_KNIGHT, KNIGHTS } from '../data/knights';
 import type { Part } from '../combat/fighter';
 import { drawKnight, palette, solve, targetPose, type PoseInput } from '../render/knight2d';
 
@@ -21,6 +21,17 @@ export function runPoser(canvas: HTMLCanvasElement): void {
     ['stik optræk', { state: 'windup', attackKind: 'stik', attackHeight: 0, progress: 1 }], ['stik', { state: 'strike', attackKind: 'stik', attackHeight: 0, progress: 1 }],
     ['vakler', { state: 'stagger' }], ['på knæ', { state: 'down', lost: { ...none, swordArm: true } }], ['ben af', { state: 'down', lost: { ...none, legL: true } }], ['død', { state: 'dead' }],
   ];
+  if (new URLSearchParams(location.search).has('big')) {
+    // Stort portræt af alle fem riddere.
+    const all = [...KNIGHTS, AI_KNIGHT], cw2 = W / all.length, s2 = H / 2.6;
+    all.forEach((def, i) => {
+      const pose = { ...base, time: i };
+      ctx.setTransform(dpr * s2, 0, 0, -dpr * s2, dpr * (i * cw2 + cw2 * 0.4), dpr * H * 0.95);
+      drawKnight(ctx, solve(targetPose(pose), true), palette(def), pose.lost, 0.018);
+    });
+    (window as unknown as { __poserReady: boolean }).__poserReady = true;
+    return;
+  }
   const cols = 6, rows = Math.ceil(poses.length / cols), cw = W / cols, ch = H / rows, s = ch / 2.9;
   poses.forEach(([label, p], i) => {
     const col = i % cols, row = Math.floor(i / cols);
