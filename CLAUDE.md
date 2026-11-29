@@ -4,6 +4,7 @@ Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndel
 
 - Fuldt design: `docs/DESIGN.md` (læs kun den sektion, opgaven handler om)
 - Teknik: Three.js + TypeScript + Vite, Vitest, Playwright, deploy til GitHub Pages
+- Spil: https://kimboesenpetersen-max.github.io/moonknight/ (udgives automatisk fra standardgrenen `claude/festive-curie-axdaxb`)
 - Alle modeller og al lyd laves i kode. Ingen eksterne assets.
 - Tone: mørk og brutal. Ikke mildere end originalen.
 - Al kommunikation med Kim foregår på dansk.
