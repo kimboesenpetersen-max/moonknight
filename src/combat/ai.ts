@@ -3,7 +3,6 @@
 import { emptyControls, type Controls, type Height } from '../core/input';
 import type { Tuning } from '../data/tuning';
 import { isStanding, reachFor, type Attack, type Fighter } from './fighter';
-import { wrapAngle } from './movement';
 
 export interface Brain {
   /** Det angreb, vi allerede har besluttet os om. */
@@ -12,13 +11,14 @@ export interface Brain {
   blockHeight: Height;
   willBlock: boolean;
   blockHold: number;
-  strafeDir: 1 | -1;
-  strafeTimer: number;
+  /** Hvor tæt den vil stå lige nu; skifter, så den "danser" frem og tilbage. */
+  spacing: number;
+  spacingTimer: number;
   riposteDelay: number;
 }
 
 export function makeBrain(rnd: () => number): Brain {
-  return { seen: null, reactIn: Infinity, blockHeight: 1, willBlock: false, blockHold: 0, strafeDir: rnd() < 0.5 ? 1 : -1, strafeTimer: 1 + rnd() * 2, riposteDelay: 0 };
+  return { seen: null, reactIn: Infinity, blockHeight: 1, willBlock: false, blockHold: 0, spacing: 0.85, spacingTimer: 1 + rnd() * 2, riposteDelay: 0 };
 }
 
 function nearest(self: Fighter, all: readonly Fighter[], pred: (f: Fighter) => boolean): Fighter | null {
@@ -41,19 +41,17 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
   const target = aiTarget(self, all);
   if (!target) return c;
 
-  const dx = target.body.x - self.body.x, dz = target.body.z - self.body.z;
-  const dist = Math.hypot(dx, dz) || 1e-6;
-  const ux = dx / dist, uz = dz / dist;
-  const facingErr = Math.abs(wrapAngle(Math.atan2(dx, dz) - self.body.facing));
-  const hugReach = reachFor('hug', t).reach;
+  const dx = target.body.x - self.body.x;
+  const dist = Math.abs(dx) || 1e-6;
+  const ux = Math.sign(dx) || self.body.dir;
+  const hugReach = reachFor('hug', t);
 
   // 1) Trusler: en fjende, der trækker op til et hug mod os.
   for (const e of all) {
     if (e === self || !isStanding(e) || e.state !== 'windup' || !e.attack || e.attack === brain.seen) continue;
-    const ex = self.body.x - e.body.x, ez = self.body.z - e.body.z;
-    const ed = Math.hypot(ex, ez);
-    const aimed = Math.abs(wrapAngle(Math.atan2(ex, ez) - e.body.facing)) < 1.1;
-    if (ed > reachFor(e.attack.kind, t).reach + 1 || !aimed) continue;
+    const ed = Math.abs(self.body.x - e.body.x) + Math.abs(self.body.z - e.body.z) * 2;
+    const aimed = Math.sign(self.body.x - e.body.x) === e.body.dir;
+    if (ed > reachFor(e.attack.kind, t) + 1 || !aimed) continue;
     brain.seen = e.attack;
     const correct = rnd() < t.aiBlockSkill;
     const right: Height = e.attack.height === -1 ? -1 : e.attack.height === 1 ? 1 : rnd() < 0.5 ? 1 : -1;
@@ -78,7 +76,7 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     if (brain.riposteDelay > t.aiReaction * 0.6) {
       c.pressed.special = true;
       brain.riposteDelay = 0;
-      return aim(c, ux, uz);
+      return c;
     }
   } else brain.riposteDelay = 0;
 
@@ -88,12 +86,12 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     c.held.block = true;
     c.height = brain.blockHeight;
     // Træd lidt baglæns, mens skjoldet er oppe.
-    if (dist < hugReach) aim(c, -ux * 0.4, -uz * 0.4);
+    if (dist < hugReach) c.moveX = -ux * 0.5;
     return c;
   }
 
   // 4) Angreb.
-  const inRange = dist <= hugReach * 0.95; // Optrækket drejer ridderen selv mod målet.
+  const inRange = dist <= hugReach * 0.95 && Math.abs(target.body.z - self.body.z) <= t.depthReach * 0.8; // Optrækket drejer ridderen selv mod målet.
   if (self.state === 'ready' && inRange) {
     const helpless = target.state === 'down' || target.state === 'stagger' || target.state === 'hitstun';
     const canAfford = self.stamina >= t.hugStamina * 0.8 || helpless;
@@ -111,31 +109,18 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     }
   }
 
-  // 5) Bevægelse: hold afstand lige inden for rækkevidde og kred om modstanderen.
-  brain.strafeTimer -= dt;
-  if (brain.strafeTimer <= 0) { brain.strafeDir = brain.strafeDir === 1 ? -1 : 1; brain.strafeTimer = 1 + rnd() * 2.5; }
-  const want = target.state === 'down' ? 1.2 : hugReach * 0.8;
-  let mx = 0, mz = 0;
-  if (self.exhausted && target.state !== 'down') {
-    mx = -ux; mz = -uz; // Træk dig tilbage og pust ud.
-  } else if (dist > want + 0.3) {
-    mx = ux; mz = uz;
-  } else if (dist < want - 0.5) {
-    mx = -ux * 0.6; mz = -uz * 0.6;
-  } else {
-    mx = -uz * brain.strafeDir * 0.35; mz = ux * brain.strafeDir * 0.35;
+  // 5) Bevægelse: hold afstand lige inden for rækkevidde, og ryk lidt frem og tilbage.
+  brain.spacingTimer -= dt;
+  if (brain.spacingTimer <= 0) {
+    brain.spacing = 0.6 + rnd() * 0.55;
+    brain.spacingTimer = 0.8 + rnd() * 2;
   }
-  aim(c, mx, mz);
-  // Vend mod målet, når vi står stille ved det.
-  if (Math.hypot(mx, mz) < 0.5 && facingErr > 0.3) aim(c, ux * 0.3 + mx, uz * 0.3 + mz);
-  return c;
-}
-
-/** Verdensretning (x, z) til stik-retning (x højre, y frem = -z). */
-function aim(c: Controls, x: number, z: number): Controls {
-  const l = Math.hypot(x, z);
-  const k = l > 1 ? 1 / l : 1;
-  c.moveX = x * k;
-  c.moveY = -z * k;
+  const want = target.state === 'down' ? 1.0 : hugReach * brain.spacing;
+  if (self.exhausted && target.state !== 'down') c.moveX = -ux; // Træk dig tilbage og pust ud.
+  else if (dist > want + 0.25) c.moveX = ux;
+  else if (dist < want - 0.35) c.moveX = -ux * 0.8;
+  // Gå op eller ned, så vi står på linje med målet (ellers rammer ingen nogen).
+  const dz = target.body.z - self.body.z;
+  if (Math.abs(dz) > t.depthReach * 0.4) c.moveY = -Math.sign(dz) * Math.min(1, Math.abs(dz) * 2);
   return c;
 }

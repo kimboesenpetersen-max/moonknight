@@ -1,4 +1,4 @@
-// HUD i almindelig HTML oven på 3D-billedet: spillerkort, runde-banner og beskeder.
+// HUD i almindelig HTML oven på spillet: spillerkort, runde-banner og beskeder.
 import type { Game } from '../game';
 import { HELP } from '../data/controls';
 import { deviceLabel, type DeviceId } from '../core/input';
@@ -91,7 +91,7 @@ export class Hud {
         c.help.textContent = 'Tryk A · Mellemrum · Enter';
       } else {
         const h = helpFor(device);
-        c.device.textContent = deviceLabel(device) + (inRound ? '' : ' · med i næste runde');
+        c.device.textContent = deviceLabel(device) + (inRound ? '' : ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}`);
         c.help.innerHTML = `<b>${h.attack}</b> hug · <b>${h.thrust}</b> stik · <b>${h.block}</b> blok · <b>${h.special}</b> modstød · <b>${h.height}</b> højde`;
       }
     });

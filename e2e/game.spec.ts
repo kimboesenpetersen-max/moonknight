@@ -67,9 +67,11 @@ test('to spillere på ét tastatur', async ({ page }) => {
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ArrowLeft');
   s = await snap(page);
-  expect(s.players[0].z).toBeLessThan(r0.z - 0.3); // frem = væk fra kameraet
+  expect(s.players[0].z).toBeLessThan(r0.z - 0.3); // op = ind i billedet
   expect(Math.abs(s.players[0].x - r0.x)).toBeLessThan(0.3);
+  expect(s.players[0].dir).toBe(1); // vender stadig mod Ulven
   expect(s.players[1].x).toBeLessThan(u0.x - 0.3);
+  expect(s.players[1].dir).toBe(-1);
 
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyF');
@@ -130,15 +132,15 @@ test('fire spillere blandet, og en femte kan ikke komme ind', async ({ page }) =
   await setPad(page, 3, { press: [0] });
   await frames(page, 2);
   const s = await snap(page);
+  // Én mod én: to på banen, to i kø, og den femte kom ikke ind.
+  expect(s.fighters).toHaveLength(2);
+  expect(s.queue).toHaveLength(2);
+  expect(s.waiting).toHaveLength(2);
   expect(s.players.some((p) => p.device === 'pad-3')).toBe(false);
-  expect(s.players).toHaveLength(4);
-  expect(new Set(s.players.map((p) => p.name)).size).toBe(4);
   await expect(page.locator('#joinbar')).toBeHidden();
   await expect(page.locator('.card.empty')).toHaveCount(0);
-  // Alle står hver for sig, ingen inde i hinanden.
-  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
-    expect(Math.hypot(s.players[i].x - s.players[j].x, s.players[i].z - s.players[j].z)).toBeGreaterThan(0.8);
-  }
+  await expect(page.locator('.card.waiting')).toHaveCount(2);
+  await expect(page.locator('.card.waiting').first()).toContainText('i kø');
 });
 
 test('tune-panelet ændrer fart og husker det efter genindlæsning', async ({ page }) => {
@@ -220,7 +222,9 @@ test('tål misbrug: spam ind/ud, taster holdt ved fokustab, ændret vinduesstør
   await page.keyboard.down('KeyW');
   await frames(page, 40);
   const p = (await snap(page)).players[0];
-  expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(11);
+  const t = await page.evaluate(() => window.__moonknight!.tuning);
+  expect(Math.abs(p.x)).toBeLessThanOrEqual(t.arenaHalfWidth);
+  expect(Math.abs(p.z)).toBeLessThanOrEqual(t.arenaHalfDepth);
   await page.keyboard.up('KeyA');
   await page.keyboard.up('KeyW');
 });
@@ -283,4 +287,17 @@ test('duel: træf, blok, død, sejr og ny runde', async ({ page }) => {
   s = await snap(page);
   expect(s.fighters.map((f) => [f.state, f.hp, f.maxHp])).toEqual([['ready', 100, 100], ['ready', 100, 100]]);
   await expect(page.locator('.card').first()).toContainText('1 ✦');
+});
+
+test('går man væk fra modstanderen, træder man baglæns og vender stadig mod ham', async ({ page }) => {
+  await page.evaluate(() => { window.__moonknight!.tuning.aiAggression = 0; });
+  await page.keyboard.press('Space');
+  await frames(page, 2);
+  const x0 = (await snap(page)).fighters[0].x;
+  await page.keyboard.down('KeyA');
+  await frames(page, 20);
+  await page.keyboard.up('KeyA');
+  const s = await snap(page);
+  expect(s.fighters[0].x).toBeLessThan(x0 - 0.2);
+  expect(s.fighters[0].dir).toBe(1);
 });

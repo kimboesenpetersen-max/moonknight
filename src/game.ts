@@ -1,27 +1,26 @@
-// Milepæl 2: Kamp-laboratoriet. Op til fire riddere (eller én mod Den Sorte) kæmper i arenaen.
-import * as THREE from 'three';
+// Kamp-laboratoriet i 2D: kampen ses fra siden som i originalen, men pladsen har dybde,
+// så man kan gå op og ned. Altid én mod én; flere spillere står i kø.
 import { Sound } from './core/audio';
-import { frameTargets } from './core/cameraRig';
 import { InputManager, deviceLabel, type Controls, type DeviceId } from './core/input';
 import { makeRng } from './core/rng';
 import { Roster } from './core/roster';
-import { buildArena, type Arena } from './combat/arena';
-import { makeArenaLayout, type ArenaLayout } from './combat/arenaLayout';
-import { Dust } from './combat/effects';
 import type { CombatEvent, FState, Fighter, Part } from './combat/fighter';
-import { Gore, Trail } from './combat/gore';
 import { AI_SLOT, Match, type Combatant } from './combat/match';
 import { tuning } from './data/tuning';
-import { buildKnight, disposeKnight, poseKnight, type KnightModel } from './models/knight';
-import { Floaters } from './ui/floaters';
+import { Effects, Trail } from './render/effects2d';
+import { dampPose, drawKnight, limbAnchor, palette, poseRate, restPose, solve, targetPose, type Joints, type Rig } from './render/knight2d';
+import { Stage } from './render/stage';
+import { Floaters, type WorldPos } from './ui/floaters';
 
 interface View {
   c: Combatant;
-  model: KnightModel;
+  joints: Joints;
+  rig: Rig;
   trail: Trail;
   walkPhase: number;
   stepCount: number;
   lastState: FState;
+  flash: number;
 }
 
 export interface GameEvents {
@@ -31,50 +30,33 @@ export interface GameEvents {
 }
 
 const MAX_DT = 1 / 20;
-const PART_Y: Record<Part, number> = { head: 1.95, torso: 1.4, swordArm: 1.45, shieldArm: 1.45, legL: 0.55, legR: 0.55 };
+const PART_Y: Record<Part, number> = { head: 1.78, torso: 1.3, swordArm: 1.35, shieldArm: 1.35, legL: 0.5, legR: 0.5 };
 const SEVER_TEXT: Partial<Record<Part, string>> = { head: 'HALSHUGGET!', swordArm: 'SVÆRDARMEN AF!', shieldArm: 'SKJOLDARMEN AF!', legL: 'BENET AF!', legR: 'BENET AF!' };
+const LINE = 0.022;
 
 export class Game {
-  readonly renderer: THREE.WebGLRenderer;
-  readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+  readonly stage: Stage;
   readonly input = new InputManager();
   readonly roster = new Roster();
   readonly sound = new Sound();
-  readonly layout: ArenaLayout;
   readonly match: Match;
-  readonly gore: Gore;
+  readonly fx = new Effects();
   readonly floaters: Floaters;
-  private arena: Arena;
-  private dust: Dust;
   private views = new Map<number, View>();
   private time = 0;
   private freeze = 0;
   private shake = 0;
   private knownDevices = new Set<DeviceId>();
-  private camLook = new THREE.Vector3(0, 1, 0);
-  private camBase = new THREE.Vector3();
   private raf = 0;
   private last = 0;
   private lastControls = new Map<DeviceId, Controls>();
-  private v1 = new THREE.Vector3();
-  private v2 = new THREE.Vector3();
   frames = 0;
   events: GameEvents = {};
 
-  constructor(private canvas: HTMLCanvasElement, overlay: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.layout = makeArenaLayout(7);
-    this.arena = buildArena(this.scene, this.layout);
-    this.dust = new Dust(this.scene);
-    this.gore = new Gore(this.scene);
+  constructor(canvas: HTMLCanvasElement, overlay: HTMLElement) {
+    this.stage = new Stage(canvas);
     this.floaters = new Floaters(overlay);
-    this.match = new Match(this.layout, tuning, makeRng(Date.now() % 100000));
-    this.camera.position.set(0, tuning.camHeight, tuning.camDistance);
-    this.resize();
+    this.match = new Match(tuning, makeRng(Date.now() % 100000));
   }
 
   start(): void {
@@ -93,15 +75,7 @@ export class Game {
   }
 
   resize(): void {
-    const w = Math.max(1, this.canvas.clientWidth || innerWidth);
-    const h = Math.max(1, this.canvas.clientHeight || innerHeight);
-    // Begræns antal pixels, så 4K-tv og Steam Deck holder billedraten.
-    const budget = Math.sqrt(3_700_000 / (w * h));
-    this.renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, 2, budget)));
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    this.camera.fov = w / h < 1 ? 62 : 50;
-    this.camera.updateProjectionMatrix();
+    this.stage.resize();
   }
 
   private entrants() {
@@ -135,7 +109,10 @@ export class Game {
     for (const [id, c] of state) {
       if (c.pressed.join || c.pressed.attack || c.pressed.block) this.sound.unlock();
       const slot = this.roster.indexOf(id);
-      if (slot === -1 && c.pressed.join) this.join(id);
+      if (slot === -1 && c.pressed.join) {
+        // Tasten, man trådte ind med, må ikke også svinge sværdet.
+        if (this.join(id)) for (const k of Object.keys(c.pressed) as (keyof Controls['pressed'])[]) c.pressed[k] = false;
+      }
       else if (slot !== -1 && c.pressed.leave) this.leave(id);
     }
 
@@ -146,75 +123,57 @@ export class Game {
     this.match.step(frozen ? 0 : dt, state, events);
     if (this.match.roundStarted) this.newRound();
     this.syncViews();
+    for (const v of this.views.values()) this.updateView(v, frozen ? 0 : dt);
     for (const e of events) this.handle(e);
     if (phaseBefore === 'fight' && this.match.phase === 'finish') {
       this.sound.victory();
       this.events.onChange?.();
     }
-
-    const sdt = frozen ? 0 : dt;
-    this.time += sdt;
-    for (const v of this.views.values()) this.updateView(v, sdt);
     if (!frozen) {
-      this.gore.update(dt);
-      this.dust.update(dt);
+      this.time += dt;
+      this.fx.update(dt);
     }
-    this.arena.update(dt, this.time);
     this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.floaters.update(dt, this.camera, this.canvas.clientWidth || innerWidth, this.canvas.clientHeight || innerHeight);
+    this.render();
+    this.floaters.update(dt, (p) => this.project(p));
     this.frames++;
+  }
+
+  project(p: WorldPos): { x: number; y: number } {
+    return { x: this.stage.sx(p.x, p.z), y: this.stage.sy(p.y, p.z) };
   }
 
   private newRound(): void {
     this.match.roundStarted = false;
-    this.gore.clear();
+    this.fx.clear();
     this.floaters.clear();
-    for (const v of this.views.values()) this.dropView(v);
     this.views.clear();
-    for (const c of this.match.combatants) this.dust.burst(c.fighter.body.x, c.fighter.body.z, 12, 1.5);
     this.events.onChange?.();
-  }
-
-  private dropView(v: View): void {
-    disposeKnight(v.model);
-    v.trail.dispose();
   }
 
   private syncViews(): void {
     const ids = new Set(this.match.combatants.map((c) => c.fighter.id));
-    for (const [id, v] of this.views) {
-      if (!ids.has(id)) {
-        this.dropView(v);
-        this.views.delete(id);
-      }
-    }
+    for (const id of this.views.keys()) if (!ids.has(id)) this.views.delete(id);
     for (const c of this.match.combatants) {
       if (this.views.has(c.fighter.id)) continue;
-      const model = buildKnight(c.def);
-      this.scene.add(model.root);
-      this.views.set(c.fighter.id, { c, model, trail: new Trail(this.scene, c.def.plume), walkPhase: 0, stepCount: 0, lastState: 'ready' });
+      const joints = restPose();
+      this.views.set(c.fighter.id, { c, joints, rig: solve(joints), trail: new Trail(), walkPhase: 0, stepCount: 0, lastState: 'ready', flash: 0 });
+      this.fx.puff(c.fighter.body.x, c.fighter.body.z, 12, 1.5);
     }
   }
 
   private pan(f: Fighter): number {
-    return f.body.x / this.layout.radius;
+    return Math.max(-1, Math.min(1, (f.body.x - this.stage.cam.x) / 6));
   }
 
-  private hitPoint(target: Fighter, attacker: Fighter | undefined, part: Part): THREE.Vector3 {
-    const p = new THREE.Vector3(target.body.x, PART_Y[part], target.body.z);
-    if (attacker) {
-      const dx = attacker.body.x - target.body.x, dz = attacker.body.z - target.body.z, d = Math.hypot(dx, dz) || 1;
-      p.x += (dx / d) * 0.3;
-      p.z += (dz / d) * 0.3;
-    }
-    return p;
+  /** Et punkt på ridderens krop i verden. */
+  private worldOf(f: Fighter, p: { x: number; y: number }): WorldPos {
+    return { x: f.body.x + p.x * f.body.dir, y: p.y, z: f.body.z };
   }
 
-  private dirFrom(a: Fighter | undefined, b: Fighter): THREE.Vector3 {
-    if (!a) return new THREE.Vector3(0, 0, 0);
-    const dx = b.body.x - a.body.x, dz = b.body.z - a.body.z, d = Math.hypot(dx, dz) || 1;
-    return new THREE.Vector3(dx / d, 0, dz / d);
+  private hitPoint(target: Fighter, attacker: Fighter | undefined, part: Part): WorldPos {
+    const dx = attacker ? Math.sign(attacker.body.x - target.body.x) : 0;
+    return { x: target.body.x + dx * 0.22, y: PART_Y[part], z: target.body.z + 0.01 };
   }
 
   private addShake(a: number): void {
@@ -235,11 +194,10 @@ export class Game {
         const a = fOf(e.f), g = fOf(e.target);
         if (!g) break;
         const p = this.hitPoint(g, a, e.part);
-        const dir = this.dirFrom(a, g);
-        const amount = Math.round((8 + e.damage * 0.9) * tuning.bloodAmount);
-        this.gore.bleed(p, dir, amount, 1 + e.damage / 40);
+        const dirX = a ? Math.sign(g.body.x - a.body.x) : 0;
+        this.fx.bleed(p.x, p.y, p.z, dirX, Math.round((8 + e.damage * 0.9) * tuning.bloodAmount), 1 + e.damage / 40);
         const v = this.views.get(e.target);
-        if (v) v.model.flash = 1;
+        if (v) v.flash = 1;
         this.freeze = Math.max(this.freeze, tuning.hitstop * (e.damage > 25 ? 1.5 : 1));
         this.addShake(0.5 + e.damage / 40);
         this.sound.flesh(e.damage > 25, this.pan(g));
@@ -251,7 +209,7 @@ export class Game {
         const g = fOf(e.target), a = fOf(e.f);
         if (!g) break;
         const p = this.hitPoint(g, a, 'shieldArm');
-        this.gore.sparksAt(p, 12, false);
+        this.fx.sparksAt(p.x, p.y, p.z, 12, false);
         this.freeze = Math.max(this.freeze, tuning.hitstopBlock);
         this.addShake(0.25);
         this.sound.clang(this.pan(g));
@@ -261,39 +219,44 @@ export class Game {
         const g = fOf(e.f), a = fOf(e.target);
         if (!g) break;
         const p = this.hitPoint(g, a, 'shieldArm');
-        this.gore.sparksAt(p, 30, true);
+        this.fx.sparksAt(p.x, p.y, p.z, 30, true);
         this.freeze = Math.max(this.freeze, tuning.hitstop * 1.6);
         this.addShake(0.4);
         this.sound.parry(this.pan(g));
-        this.floaters.add('PARADE!', p.clone().setY(2.3), 'gold');
+        this.floaters.add('PARADE!', { ...p, y: 2.3 }, 'gold');
         break;
       }
       case 'guardbreak': {
         const g = fOf(e.target), a = fOf(e.f);
         if (!g) break;
         const p = this.hitPoint(g, a, 'shieldArm');
-        this.gore.sparksAt(p, 18, true);
+        this.fx.sparksAt(p.x, p.y, p.z, 18, true);
         this.sound.clang(this.pan(g));
         this.addShake(0.5);
-        this.floaters.add('BLOKKEN BRUDT!', p.clone().setY(2.3), 'red');
+        this.floaters.add('BLOKKEN BRUDT!', { ...p, y: 2.3 }, 'red');
         break;
       }
       case 'sever': {
         const g = fOf(e.target), a = fOf(e.f), v = this.views.get(e.target);
         if (!g || !v) break;
-        const limb = v.model.limbs[e.part as Exclude<Part, 'torso'>];
-        if (limb && limb.parent) {
-          const stump = limb.position.clone();
-          const parent = limb.parent;
-          this.gore.sever(limb, this.dirFrom(a, g));
-          const up = e.part === 'legL' || e.part === 'legR' ? new THREE.Vector3(0, -0.2, 0) : new THREE.Vector3(0, 0.6, 0);
-          this.gore.spurt(parent, stump, up.add(this.dirFrom(a, g).multiplyScalar(0.3)), e.part === 'head' ? 4 : 3);
-        }
-        this.gore.bleed(this.hitPoint(g, a, e.part), this.dirFrom(a, g), Math.round(40 * tuning.bloodAmount), 1.6);
+        const part = e.part as Exclude<Part, 'torso'>;
+        const dirX = a ? Math.sign(g.body.x - a.body.x) || 1 : 1;
+        const at = this.worldOf(g, limbAnchor(v.rig, part));
+        const pal = palette(v.c.def);
+        this.fx.sever(part, pal, at.x, at.y, at.z, dirX, g.body.dir);
+        // Blod pumper ud af stumpen, så længe ridderen er her.
+        const id = e.target;
+        this.fx.spurt(() => {
+          const vv = this.views.get(id);
+          if (!vv) return null;
+          const w = this.worldOf(vv.c.fighter, part === 'legL' || part === 'legR' ? vv.rig.hip : part === 'head' ? vv.rig.neck : part === 'swordArm' ? vv.rig.shS : vv.rig.shH);
+          return { ...w, dir: vv.c.fighter.body.dir };
+        }, part === 'head' ? 4 : 3, part === 'legL' || part === 'legR' ? 0.3 : 1);
+        this.fx.bleed(at.x, at.y, at.z, dirX, Math.round(40 * tuning.bloodAmount), 1.6);
         this.sound.sever(this.pan(g));
         this.freeze = Math.max(this.freeze, tuning.hitstop * 2.2);
         this.addShake(1.2);
-        this.floaters.add(SEVER_TEXT[e.part] ?? '', this.hitPoint(g, undefined, 'head').setY(2.5), 'red');
+        this.floaters.add(SEVER_TEXT[e.part] ?? '', { x: g.body.x, y: 2.4, z: g.body.z }, 'red');
         break;
       }
       case 'down': {
@@ -305,8 +268,8 @@ export class Game {
         const g = fOf(e.target);
         if (!g) break;
         this.sound.death(this.pan(g));
-        if (e.reason === 'fik nådesstødet') this.floaters.add('NÅDESSTØD', this.hitPoint(g, undefined, 'head').setY(1.4), 'red');
-        if (e.reason === 'forblødte') this.floaters.add('FORBLØDTE', this.hitPoint(g, undefined, 'head').setY(1.2), 'small');
+        if (e.reason === 'fik nådesstødet') this.floaters.add('NÅDESSTØD', { x: g.body.x, y: 1.2, z: g.body.z }, 'red');
+        if (e.reason === 'forblødte') this.floaters.add('FORBLØDTE', { x: g.body.x, y: 1.0, z: g.body.z }, 'small');
         this.events.onChange?.();
         break;
       }
@@ -314,39 +277,37 @@ export class Game {
         const f = fOf(e.f);
         if (!f) break;
         this.sound.pant(this.pan(f));
-        this.floaters.add('UDMATTET', this.hitPoint(f, undefined, 'head').setY(2.4), 'small');
+        this.floaters.add('UDMATTET', { x: f.body.x, y: 2.35, z: f.body.z }, 'small');
         break;
       }
       case 'noRiposte': {
         const f = fOf(e.f), c = m.byId(e.f);
         if (!f || c?.slot === AI_SLOT) break;
         this.sound.deny(this.pan(f));
-        this.floaters.add('B virker kun lige efter en parade', this.hitPoint(f, undefined, 'head').setY(2.4), 'small');
+        this.floaters.add('B virker kun lige efter en parade', { x: f.body.x, y: 2.35, z: f.body.z }, 'small');
         break;
       }
     }
   }
 
   private updateView(v: View, dt: number): void {
-    const f = v.c.fighter, m = v.model;
-    const b = f.body;
+    const f = v.c.fighter, b = f.body;
     const speed = f.state === 'ready' ? Math.hypot(b.vx, b.vz) : 0;
-    v.walkPhase += (speed / Math.max(0.1, tuning.stepLength)) * Math.PI * dt;
+    const signed = speed > 0.05 ? (Math.abs(b.vx) > Math.abs(b.vz) * 0.5 ? Math.sign(b.vx * b.dir) : 1) : 1;
+    v.walkPhase += (speed / Math.max(0.1, tuning.stepLength)) * Math.PI * dt * signed;
     const steps = Math.floor(v.walkPhase / Math.PI + 0.5);
     if (steps !== v.stepCount) {
       v.stepCount = steps;
       if (speed > 0.4) {
-        const side = steps % 2 ? 0.15 : -0.15;
-        this.dust.burst(b.x + Math.cos(b.facing) * side, b.z - Math.sin(b.facing) * side, 3, 0.7);
+        this.fx.puff(b.x, b.z, 2, 0.6);
         this.sound.step(Math.min(1, speed / tuning.walkSpeed), this.pan(f));
       }
     }
-    if (v.lastState !== f.state && (f.state === 'dead' || f.state === 'down')) this.dust.burst(b.x, b.z, 16, 1.6);
+    if (v.lastState !== f.state && (f.state === 'dead' || f.state === 'down')) this.fx.puff(b.x, b.z, 16, 1.6);
     v.lastState = f.state;
+    if (v.flash > 0) v.flash = Math.max(0, v.flash - dt * 5);
 
-    m.root.position.set(b.x, 0, b.z);
-    m.root.rotation.y = b.facing;
-    poseKnight(m, {
+    const pose = {
       state: f.state,
       attackKind: f.attack?.kind ?? null,
       attackHeight: f.attack?.height ?? 0,
@@ -354,22 +315,17 @@ export class Game {
       blocking: f.blocking,
       height: f.height,
       walkPhase: v.walkPhase,
-      walk: Math.min(1, speed / Math.max(0.1, tuning.walkSpeed)),
+      walk: Math.min(1, speed / Math.max(0.1, tuning.walkSpeed)) * signed,
       exhausted: f.exhausted,
       lost: f.lost,
       time: this.time + f.id * 1.7,
-    }, dt);
-
-    const ring = m.ring.material as THREE.MeshBasicMaterial;
-    const connected = v.c.slot === AI_SLOT || (!!v.c.device && this.lastControls.has(v.c.device));
-    ring.visible = f.state !== 'dead';
-    ring.opacity = f.state === 'down' ? 0.2 : connected ? 0.55 : 0.15 + 0.2 * (Math.sin(this.time * 6) * 0.5 + 0.5);
-
-    const active = f.state === 'strike' || (f.state === 'windup' && f.stateDur > 0 && f.stateTime / f.stateDur > 0.85);
-    m.root.updateMatrixWorld(true);
-    m.parts.swordTip.getWorldPosition(this.v1);
-    m.parts.sword.localToWorld(this.v2.set(0, 0, 0.45));
-    v.trail.update(active && !f.lost.swordArm, this.v1, this.v2, dt);
+    };
+    dampPose(v.joints, targetPose(pose), poseRate(pose), dt);
+    v.rig = solve(v.joints);
+    const active = !f.lost.swordArm && (f.state === 'strike' || (f.state === 'windup' && f.stateDur > 0 && f.stateTime / f.stateDur > 0.85));
+    const tip = this.worldOf(f, v.rig.tip);
+    const mid = this.worldOf(f, { x: (v.rig.tip.x + v.rig.hand.x) / 2, y: (v.rig.tip.y + v.rig.hand.y) / 2 });
+    v.trail.update(active, tip.x, tip.y, mid.x, mid.y, dt);
   }
 
   private trackDevices(state: Map<DeviceId, Controls>): void {
@@ -388,23 +344,67 @@ export class Game {
   }
 
   private updateCamera(dt: number): void {
+    const st = this.stage, cam = st.cam;
     const fs = this.match.fighters;
     const k = 1 - Math.exp(-tuning.camFollow * dt);
-    if (fs.length === 0) {
-      // Ingen spillere endnu: kameraet kredser langsomt om arenaen.
-      const a = 0.9 + this.time * 0.06 + performance.now() / 16000;
-      this.camBase.lerp(this.v1.set(Math.sin(a) * 13, 5.5, Math.cos(a) * 13), 1 - Math.exp(-1.5 * dt));
-      this.camLook.lerp(this.v2.set(0, 1.2, 0), k);
-    } else {
-      const alive = fs.filter((f) => f.state !== 'dead');
-      const t = frameTargets((alive.length ? alive : fs).map((x) => x.body), tuning.camHeight, tuning.camDistance, this.camera.aspect);
-      this.camBase.lerp(this.v1.set(t.pos.x, t.pos.y, t.pos.z), k);
-      this.camLook.lerp(this.v2.set(t.look.x, t.look.y, t.look.z), k);
+    let cx = Math.sin(this.time * 0.05 + performance.now() / 20000) * 4, width = tuning.camMinWidth + 2;
+    if (fs.length) {
+      const xs = fs.map((f) => f.body.x);
+      const lo = Math.min(...xs), hi = Math.max(...xs);
+      cx = (lo + hi) / 2;
+      width = Math.max(tuning.camMinWidth, hi - lo + 4);
     }
+    // En ridder (ca. 2,1 m med fjerbusk) fylder godt en tredjedel af skærmhøjden.
+    const scale = Math.min(st.w / width, (st.h * 0.36) / 2.1);
+    const maxX = Math.max(0, tuning.arenaHalfWidth + 1 - st.w / scale / 2);
+    cx = Math.max(-maxX, Math.min(maxX, cx));
+    cam.x += (cx - cam.x) * k;
+    cam.scale += (scale - cam.scale) * k;
     this.shake *= Math.pow(0.004, dt);
-    const s = this.shake * 0.25;
-    this.camera.position.set(this.camBase.x + (Math.random() - 0.5) * s, this.camBase.y + (Math.random() - 0.5) * s, this.camBase.z + (Math.random() - 0.5) * s);
-    this.camera.lookAt(this.camLook);
+    const s = this.shake * cam.scale * 0.06;
+    cam.shakeX = (Math.random() - 0.5) * s;
+    cam.shakeY = (Math.random() - 0.5) * s;
+  }
+
+  private render(): void {
+    const st = this.stage, ctx = st.ctx;
+    st.drawBack(this.time, tuning.arenaHalfWidth, tuning.arenaHalfDepth);
+    this.fx.drawGround(st);
+
+    const items: { z: number; draw: (s: Stage) => void }[] = this.fx.limbDrawables();
+    for (const v of this.views.values()) {
+      const f = v.c.fighter;
+      items.push({
+        z: f.body.z,
+        draw: () => {
+          const k = st.scaleAt(f.body.z);
+          const x = st.sx(f.body.x, f.body.z), y = st.sy(0, f.body.z);
+          st.screen();
+          // Skygge og farvet ring, så man altid kan se, hvem der er hvem.
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(x, y, 0.55 * k, 0.15 * k, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (f.state !== 'dead') {
+            const connected = v.c.slot === AI_SLOT || (!!v.c.device && this.lastControls.has(v.c.device));
+            ctx.strokeStyle = v.c.def.css;
+            ctx.globalAlpha = f.state === 'down' ? 0.25 : connected ? 0.7 : 0.25 + 0.25 * Math.sin(this.time * 6);
+            ctx.lineWidth = Math.max(2, 0.05 * k);
+            ctx.beginPath();
+            ctx.ellipse(x, y, 0.5 * k, 0.14 * k, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+          st.enter(f.body.x, f.body.z, f.body.dir);
+          drawKnight(ctx, v.rig, palette(v.c.def, v.flash), f.lost, LINE);
+          v.trail.draw(st, f.body.z, '#ffe6c8');
+        },
+      });
+    }
+    items.sort((a, b) => a.z - b.z);
+    for (const it of items) it.draw(st);
+    this.fx.drawAir(st);
+    st.drawFront();
   }
 
   snapshotConnected(c: Combatant): boolean {
@@ -425,7 +425,7 @@ export class Game {
         deviceLabel: c.device ? deviceLabel(c.device) : 'Computer',
         x: f.body.x,
         z: f.body.z,
-        facing: f.body.facing,
+        dir: f.body.dir,
         hp: f.hp,
         maxHp: f.maxHp,
         stamina: f.stamina,
@@ -433,7 +433,7 @@ export class Game {
         blocking: f.blocking,
         height: f.height,
         lost: Object.entries(f.lost).filter(([, v]) => v).map(([k]) => k),
-        connected: c.slot === AI_SLOT || (!!c.device && this.lastControls.has(c.device)),
+        connected: this.snapshotConnected(c),
       };
     };
     return {
@@ -442,7 +442,8 @@ export class Game {
       round: m.round,
       wins: [...m.wins],
       winner: m.winner?.def.name ?? null,
-      limbs: this.gore.limbCount,
+      limbs: this.fx.limbs.length,
+      queue: [...m.queue],
       fighters: m.combatants.map(fighter),
       players: m.combatants.filter((c) => c.slot !== AI_SLOT).map(fighter),
       waiting: this.roster.slots.flatMap((d, slot) => (d && !m.inRound(slot) ? [slot] : [])),
@@ -452,6 +453,5 @@ export class Game {
   dispose(): void {
     this.stop();
     this.sound.dispose();
-    this.renderer.dispose();
   }
 }

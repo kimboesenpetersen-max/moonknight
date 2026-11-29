@@ -11,12 +11,8 @@
     "e2e": "playwright test",
     "check": "npm run build && npm test && npm run e2e"
   },
-  "dependencies": {
-    "three": "^0.187.0"
-  },
   "devDependencies": {
     "@playwright/test": "1.63.0",
-    "@types/three": "^0.187.0",
     "typescript": "~6.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

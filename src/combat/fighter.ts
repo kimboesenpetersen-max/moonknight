@@ -3,7 +3,6 @@
 import type { Controls, Height } from '../core/input';
 import type { KnightMods } from '../data/knights';
 import type { Tuning } from '../data/tuning';
-import { makeBody, stepBody, turnToward, wrapAngle, type Body } from './movement';
 
 export type FState = 'ready' | 'windup' | 'strike' | 'recover' | 'stagger' | 'hitstun' | 'down' | 'dead';
 export type AttackKind = 'hug' | 'stik' | 'riposte';
@@ -15,6 +14,20 @@ export interface Attack {
   height: Height;
   /** Har ramt noget (krop, skjold eller parade). Et sværdhug stopper ved første kontakt. */
   done: boolean;
+}
+
+/**
+ * Kampen ses fra siden, men pladsen har dybde: x er til siden, z er ind/ud af billedet
+ * (positiv z = tættere på skærmen). Ridderen vender altid ansigtet mod modstanderen.
+ */
+export interface Body {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  /** 1 = vender mod højre, -1 = mod venstre. */
+  dir: 1 | -1;
+  radius: number;
 }
 
 export interface Fighter {
@@ -68,12 +81,12 @@ export type CombatEvent =
 const none = (): Record<Part, boolean> => ({ head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false });
 const zero = (): Record<Part, number> => ({ head: 0, torso: 0, swordArm: 0, shieldArm: 0, legL: 0, legR: 0 });
 
-export function makeFighter(id: number, name: string, mods: KnightMods, x: number, z: number, facing: number, t: Tuning): Fighter {
+export function makeFighter(id: number, name: string, mods: KnightMods, x: number, z: number, dir: 1 | -1, t: Tuning): Fighter {
   const maxHp = t.hpMax * mods.hp;
   const maxStamina = t.staminaMax * mods.stamina;
   return {
     id, name, mods,
-    body: makeBody(x, z, facing, t.knightRadius),
+    body: { x, z, vx: 0, vz: 0, dir, radius: t.knightRadius },
     hp: maxHp, maxHp, stamina: maxStamina, maxStamina, exhausted: false,
     state: 'ready', stateTime: 0, stateDur: 0, attack: null, height: 0,
     blocking: false, blockTime: Infinity, riposteTimer: 0, regenDelay: 0,
@@ -110,9 +123,8 @@ export function damageFor(kind: AttackKind, height: Height, t: Tuning): number {
   return height === 1 ? t.hugHighDamage : height === -1 ? t.hugLowDamage : t.hugMidDamage;
 }
 
-export function reachFor(kind: AttackKind, t: Tuning): { reach: number; arc: number } {
-  if (kind === 'hug') return { reach: t.hugReach, arc: (t.hugArc * Math.PI) / 180 };
-  return { reach: t.stikReach, arc: (t.stikArc * Math.PI) / 180 };
+export function reachFor(kind: AttackKind, t: Tuning): number {
+  return kind === 'hug' ? t.hugReach : t.stikReach;
 }
 
 function spend(f: Fighter, amount: number, t: Tuning, events: CombatEvent[]): void {
@@ -217,37 +229,74 @@ export function updateFighter(f: Fighter, dt: number, t: Tuning, events: CombatE
   }
 }
 
-/** Bevægelse: tung gang, låst mod nærmeste fjende når man blokerer eller angriber. */
+/**
+ * Bevægelse på kamppladsen: frit til siden og op/ned (i dybden). Ridderen vender altid
+ * mod modstanderen; går man væk fra ham, træder man baglæns og holder fronten mod ham.
+ */
 export function moveFighter(f: Fighter, target: Fighter | null, t: Tuning, dt: number): void {
   const b = f.body;
   const st = f.state;
   if (st === 'dead' || st === 'down') {
-    b.vx *= Math.max(0, 1 - 8 * dt);
-    b.vz *= Math.max(0, 1 - 8 * dt);
+    const k = Math.max(0, 1 - 8 * dt);
+    b.vx *= k;
+    b.vz *= k;
     b.x += b.vx * dt;
     b.z += b.vz * dt;
     return;
   }
-  const engaged = f.blocking || st === 'windup';
-  const locked = !!target && engaged && Math.hypot(target.body.x - b.x, target.body.z - b.z) <= t.lockRange;
+  // Vend mod modstanderen (men ikke midt i et hug).
+  if (target && (st === 'ready' || st === 'stagger' || st === 'hitstun')) {
+    const dx = target.body.x - b.x;
+    if (Math.abs(dx) > 0.1) b.dir = dx > 0 ? 1 : -1;
+  }
   if (st === 'ready') {
-    stepBody(b, { moveX: f.move.x, moveY: f.move.y, blocking: f.blocking, strafe: locked }, t, dt);
+    let mx = f.move.x, mz = -f.move.y; // stik op = ind i billedet (negativ z)
+    const l = Math.hypot(mx, mz);
+    if (l > 1) { mx /= l; mz /= l; }
+    if (l < 0.15) { mx = 0; mz = 0; }
+    const back = mx !== 0 && Math.sign(mx) !== b.dir;
+    const k = t.walkSpeed * (f.blocking ? t.blockMoveFactor : 1);
+    const wx = mx * k * (back ? t.backpedalFactor : 1);
+    const wz = mz * k * t.depthSpeedFactor;
+    const rate = (l >= 0.15 ? t.accel : t.decel) * dt;
+    const dvx = wx - b.vx, dvz = wz - b.vz, dl = Math.hypot(dvx, dvz);
+    if (dl <= rate) { b.vx = wx; b.vz = wz; }
+    else { b.vx += (dvx / dl) * rate; b.vz += (dvz / dl) * rate; }
   } else {
     // Under angreb og vaklen står man plantet; kun lunge og tilbageslag flytter en.
     const k = Math.max(0, 1 - t.decel * 0.6 * dt);
     b.vx *= k;
     b.vz *= k;
-    b.x += b.vx * dt;
-    b.z += b.vz * dt;
-  }
-  if (locked && target) {
-    const want = Math.atan2(target.body.x - b.x, target.body.z - b.z);
-    b.facing = turnToward(b.facing, want, t.lockTurnRate * dt);
   }
   if (st === 'strike' && f.attack && f.stateTime < dt * 1.5) {
-    const lunge = f.attack.kind === 'hug' ? t.hugLunge : t.stikLunge;
-    b.vx += Math.sin(b.facing) * lunge;
-    b.vz += Math.cos(b.facing) * lunge;
+    b.vx += b.dir * (f.attack.kind === 'hug' ? t.hugLunge : t.stikLunge);
+  }
+  b.x += b.vx * dt;
+  b.z += b.vz * dt;
+}
+
+/** Ridderne kan ikke gå igennem hinanden eller ud af kamppladsen. */
+export function resolveBodies(fs: readonly Fighter[], halfWidth: number, halfDepth: number): void {
+  const live = fs.filter((f) => f.state !== 'dead');
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i].body, b = live[j].body;
+      const min = a.radius + b.radius;
+      let dx = b.x - a.x, dz = (b.z - a.z) * 1.6; // dybden tæller lidt mere, så man kan gå forbi hinanden
+      let d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      if (d < 1e-6) { dx = a.dir; dz = 0; d = 1; }
+      const push = (min - Math.hypot(b.x - a.x, (b.z - a.z) * 1.6)) / 2;
+      a.x -= (dx / d) * push; a.z -= (dz / d) * push / 1.6;
+      b.x += (dx / d) * push; b.z += (dz / d) * push / 1.6;
+    }
+  }
+  for (const f of fs) {
+    const b = f.body, lim = halfWidth - b.radius;
+    if (b.x > lim) { b.x = lim; if (b.vx > 0) b.vx = 0; }
+    if (b.x < -lim) { b.x = -lim; if (b.vx < 0) b.vx = 0; }
+    if (b.z > halfDepth) { b.z = halfDepth; if (b.vz > 0) b.vz = 0; }
+    if (b.z < -halfDepth) { b.z = -halfDepth; if (b.vz < 0) b.vz = 0; }
   }
 }
 
@@ -300,19 +349,16 @@ export function resolveStrikes(fighters: readonly Fighter[], t: Tuning, rnd: () 
   for (const f of fighters) {
     if (f.state !== 'strike' || !f.attack || f.attack.done) continue;
     const a = f.attack;
-    const { reach, arc } = reachFor(a.kind, t);
+    const reach = reachFor(a.kind, t);
     let best: Fighter | null = null;
     let bestD = Infinity;
     for (const g of fighters) {
       if (g === f || g.state === 'dead') continue;
-      const dx = g.body.x - f.body.x, dz = g.body.z - f.body.z;
-      const d = Math.hypot(dx, dz);
-      if (d > reach + g.body.radius * 0.5) continue;
-      const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - f.body.facing));
-      // Tæt på rammer man, selv om vinklen er lidt skæv.
-      const slack = Math.atan2(g.body.radius, Math.max(d, 0.01));
-      if (ang > arc / 2 + slack) continue;
-      if (d < bestD) { bestD = d; best = g; }
+      const ahead = (g.body.x - f.body.x) * f.body.dir;
+      // Kun det, der står foran sværdet og på næsten samme dybde, kan rammes.
+      if (ahead < -g.body.radius * 0.5 || ahead > reach + g.body.radius * 0.5) continue;
+      if (Math.abs(g.body.z - f.body.z) > t.depthReach) continue;
+      if (ahead < bestD) { bestD = ahead; best = g; }
     }
     if (!best) continue;
     a.done = true;
@@ -322,9 +368,8 @@ export function resolveStrikes(fighters: readonly Fighter[], t: Tuning, rnd: () 
 
 function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: CombatEvent[]): void {
   const a = f.attack!;
-  const dirX = (g.body.x - f.body.x) || 1e-6, dirZ = g.body.z - f.body.z;
-  const dl = Math.hypot(dirX, dirZ);
-  const nx = dirX / dl, nz = dirZ / dl;
+  // Retning fra angriber mod forsvarer.
+  const nx = g.body.x === f.body.x ? f.body.dir : Math.sign(g.body.x - f.body.x);
 
   // Nådesstød: en nedlagt ridder dør af ethvert slag.
   if (g.state === 'down') {
@@ -334,8 +379,7 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
   }
 
   // Blok: skjoldet skal vende mod hugget og være i rigtig højde.
-  const facingToAttacker = Math.abs(wrapAngle(Math.atan2(-nx, -nz) - g.body.facing));
-  const frontal = facingToAttacker <= (t.blockArc * Math.PI) / 360;
+  const frontal = g.body.dir === -nx;
   const blockH: Height = g.height === -1 ? -1 : 1;
   const covers = a.height === 0 || a.height === blockH;
   const canBlock = g.blocking && g.state === 'ready' && !g.lost.shieldArm && frontal;
@@ -347,7 +391,6 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
       setState(f, 'stagger', t.parryStagger);
       g.riposteTimer = t.riposteWindow;
       f.body.vx = -nx * 1.5;
-      f.body.vz = -nz * 1.5;
       return;
     }
     const cost = damageFor(a.kind, a.height, t) * f.mods.damage * t.blockStaminaFactor;
@@ -357,16 +400,13 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
       g.regenDelay = t.staminaRegenDelay;
       setState(g, 'stagger', t.guardBreakStagger);
       g.body.vx = nx * t.knockback * 0.6;
-      g.body.vz = nz * t.knockback * 0.6;
       events.push({ type: 'guardbreak', f: f.id, target: g.id });
       return;
     }
     g.stamina -= cost;
     g.regenDelay = t.staminaRegenDelay;
     g.body.vx = nx * t.knockback * 0.35;
-    g.body.vz = nz * t.knockback * 0.35;
     f.body.vx = -nx * 1.2;
-    f.body.vz = -nz * 1.2;
     f.attack = null;
     setState(f, 'recover', t.blockRecoil + t.hugRecovery * 0.5);
     events.push({ type: 'block', f: f.id, target: g.id });
@@ -402,5 +442,4 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
   g.attack = null;
   setState(g, 'hitstun', t.hitstun);
   g.body.vx = nx * t.knockback;
-  g.body.vz = nz * t.knockback;
 }

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Roster } from '../src/core/roster';
 import { applyTuning, DEFAULT_TUNING, loadTuning, saveTuning, resetTuning, tuning, TUNE_DEFS } from '../src/data/tuning';
-import { makeArenaLayout } from '../src/combat/arenaLayout';
-import { frameTargets } from '../src/core/cameraRig';
-import { KNIGHTS } from '../src/data/knights';
 
 describe('Roster', () => {
   it('fordeler riddere i rækkefølge og maks fire', () => {
@@ -36,10 +33,11 @@ describe('tuning', () => {
   });
   it('klemmer og ignorerer skrald', () => {
     const t = { ...DEFAULT_TUNING };
-    applyTuning(t, { walkSpeed: 999, accel: 'hurtig', nope: 1, turnRate: NaN });
+    applyTuning(t, { walkSpeed: 999, accel: 'hurtig', nope: 1, decel: NaN });
+    expect(t.decel).toBe(DEFAULT_TUNING.decel);
     expect(t.walkSpeed).toBe(6);
     expect(t.accel).toBe(DEFAULT_TUNING.accel);
-    expect(t.turnRate).toBe(DEFAULT_TUNING.turnRate);
+    
     applyTuning(t, null);
     applyTuning(t, 'x');
   });
@@ -59,36 +57,3 @@ describe('tuning', () => {
   });
 });
 
-describe('arena', () => {
-  const a = makeArenaLayout(7);
-  it('er ens hver gang med samme frø', () => expect(makeArenaLayout(7)).toEqual(a));
-  it('har fire startpladser inde i arenaen, vendt mod midten', () => {
-    expect(a.spawns).toHaveLength(KNIGHTS.length);
-    for (const s of a.spawns) {
-      expect(Math.hypot(s.x, s.z)).toBeLessThan(a.radius - 1);
-      // fremad = (sin f, cos f) skal pege mod origo
-      expect(Math.sin(s.facing) * -s.x + Math.cos(s.facing) * -s.z).toBeGreaterThan(0);
-    }
-  });
-  it('ingen forhindring står på en startplads eller midt i arenaen', () => {
-    for (const o of a.obstacles) {
-      expect(Math.hypot(o.x, o.z)).toBeGreaterThan(3);
-      for (const s of a.spawns) expect(Math.hypot(o.x - s.x, o.z - s.z)).toBeGreaterThan(o.r + 1);
-    }
-  });
-  it('virker med mange forskellige frø', () => {
-    for (let seed = 1; seed < 40; seed++) expect(makeArenaLayout(seed).obstacles.length).toBeGreaterThan(7);
-  });
-});
-
-describe('kamera', () => {
-  it('kigger på midten, når ingen spiller', () => {
-    expect(frameTargets([], 6, 7, 16 / 9).look).toEqual({ x: 0, y: 1, z: 0 });
-  });
-  it('centrerer på spillerne og zoomer ud, når de spredes', () => {
-    const near = frameTargets([{ x: 1, z: 1 }, { x: 2, z: 1 }], 6, 7, 16 / 9);
-    const far = frameTargets([{ x: -8, z: -8 }, { x: 8, z: 8 }], 6, 7, 16 / 9);
-    expect(near.look.x).toBeCloseTo(1.5);
-    expect(far.pos.y).toBeGreaterThan(near.pos.y);
-  });
-});

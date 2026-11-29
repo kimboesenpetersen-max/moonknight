@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { makeArenaLayout } from '../src/combat/arenaLayout';
 import { AI_SLOT, Match } from '../src/combat/match';
 import { aiControls, makeBrain } from '../src/combat/ai';
 import { applyControls, isStanding, makeFighter, type CombatEvent } from '../src/combat/fighter';
@@ -7,9 +6,8 @@ import { makeRng } from '../src/core/rng';
 import { DEFAULT_TUNING } from '../src/data/tuning';
 import type { Controls, DeviceId } from '../src/core/input';
 
-const layout = makeArenaLayout(7);
 const none = new Map<DeviceId, Controls>();
-const mk = (seed = 1, t = { ...DEFAULT_TUNING }) => new Match(layout, t, makeRng(seed));
+const mk = (seed = 1, t = { ...DEFAULT_TUNING }) => new Match(t, makeRng(seed));
 
 describe('Match', () => {
   it('én spiller møder Den Sorte', () => {
@@ -20,7 +18,7 @@ describe('Match', () => {
     expect(m.hasAi).toBe(true);
   });
 
-  it('kommer en ven til, forsvinder computeren og en ny runde starter', () => {
+  it('kommer en ven til, forsvinder computeren og de to kæmper', () => {
     const m = mk();
     m.setEntrants([{ slot: 0, device: 'pad-0' }]);
     const r = m.round;
@@ -30,21 +28,31 @@ describe('Match', () => {
     expect(m.combatants.map((c) => c.slot)).toEqual([0, 1]);
   });
 
-  it('en tredje spiller midt i en runde venter til næste runde', () => {
+  it('altid én mod én: en tredje spiller står i kø', () => {
     const m = mk();
     m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
-    const r = m.round;
-    m.combatants[0].fighter.hp -= 10; // runden er i gang
     m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }, { slot: 2, device: 'kb-left' }]);
-    expect(m.round).toBe(r);
-    expect(m.inRound(2)).toBe(false);
+    expect(m.combatants).toHaveLength(2);
+    expect(m.queue).toEqual([2]);
   });
 
-  it('i en frisk runde kommer en ny spiller med med det samme', () => {
+  it('vinderen bliver på banen, taberen går bagerst i køen', () => {
     const m = mk();
-    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
     m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }, { slot: 2, device: 'kb-left' }]);
-    expect(m.inRound(2)).toBe(true);
+    const loser = m.combatants.find((c) => c.slot === 1)!;
+    loser.fighter.state = 'dead';
+    m.step(1 / 60, none, []);
+    expect(m.winner?.slot).toBe(0);
+    for (let i = 0; i < 60 * 5 && m.phase !== 'fight'; i++) m.step(1 / 60, none, []);
+    expect(m.combatants.map((c) => c.slot)).toEqual([0, 2]);
+    expect(m.queue).toEqual([1]);
+  });
+
+  it('den der går midt i en kamp, erstattes af den næste', () => {
+    const m = mk();
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }, { slot: 2, device: 'kb-left' }]);
+    m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 2, device: 'kb-left' }]);
+    expect(m.combatants.map((c) => c.slot)).toEqual([0, 2]);
   });
 
   it('den der går, forsvinder, og alene igen betyder computeren', () => {
@@ -114,7 +122,7 @@ describe('Den Sorte (computer)', () => {
       for (const c of m.combatants) {
         expect(Number.isFinite(c.fighter.body.x)).toBe(true);
         expect(Number.isFinite(c.fighter.hp)).toBe(true);
-        expect(Math.hypot(c.fighter.body.x, c.fighter.body.z)).toBeLessThanOrEqual(layout.radius);
+        expect(Math.abs(c.fighter.body.x)).toBeLessThanOrEqual(t.arenaHalfWidth);
         if (c.fighter.causeOfDeath) causes.add(c.fighter.causeOfDeath);
       }
       total += time;
@@ -128,8 +136,8 @@ describe('Den Sorte (computer)', () => {
 
   it('med perfekt blok og lynreaktion blokerer den et højt hug', () => {
     const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiParrySkill: 0, aiReaction: 0.05, aiAggression: 0 };
-    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 0, t);
-    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 1.6, Math.PI, t);
+    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 1, t);
+    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 1.6, 0, -1, t);
     const brain = makeBrain(makeRng(3));
     const ev: CombatEvent[] = [];
     const c: Controls = { moveX: 0, moveY: 0, height: 1, held: { attack: false, thrust: false, block: false, special: false, roll: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, roll: false, join: false, leave: false } };
@@ -145,11 +153,12 @@ describe('Den Sorte (computer)', () => {
 
   it('går efter den nedlagte for at give nådesstødet', () => {
     const t = { ...DEFAULT_TUNING };
-    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 0, t);
-    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 5, Math.PI, t);
+    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 1, t);
+    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 5, 1, -1, t);
     a.state = 'down';
     const c = aiControls(b, [a, b], makeBrain(makeRng(1)), t, () => 0.5, 1 / 60);
-    expect(c.moveY).toBeGreaterThan(0.5); // frem mod -z, mod A
+    expect(c.moveX).toBeLessThan(-0.5); // mod A
+    expect(c.moveY).toBeGreaterThan(0); // op mod A's dybde
   });
 
   it('ved AI_SLOT er computeren altid sidst', () => {

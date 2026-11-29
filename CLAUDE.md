@@ -1,9 +1,10 @@
 # Moonknight – projektnoter til Claude
 
-Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndeligt remake af genren fra Moonstone (1991), men med 100 % eget indhold: navne, figurer, verden og grafik må ikke kopieres.
+Lokal multiplayer (1-4 spillere, gamepad først) 2D-browserspil (kampe fra siden, tegnet i kode). Åndeligt remake af genren fra Moonstone (1991), men med 100 % eget indhold: navne, figurer, verden og grafik må ikke kopieres.
 
 - Fuldt design: `docs/DESIGN.md` (læs kun den sektion, opgaven handler om)
-- Teknik: Three.js + TypeScript + Vite, Vitest, Playwright, deploy til GitHub Pages
+- Teknik: TypeScript + Vite + Canvas 2D (ingen 3D-motor), Vitest, Playwright, deploy til GitHub Pages
+- Kampe ses fra siden i 2D som originalen, med dybde (gå op/ned), ridderen vender altid mod modstanderen. Altid 1 mod 1; flere spillere står i kø (Kims ønske).
 - Spil: https://kimboesenpetersen-max.github.io/moonknight/ (udgives automatisk fra standardgrenen `claude/festive-curie-axdaxb`)
 - Alle modeller og al lyd laves i kode. Ingen eksterne assets.
 - Tone: mørk og brutal. Ikke mildere end originalen.
@@ -21,7 +22,7 @@ Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndel
 ## Status
 - [x] Design v0.2 + målsætninger + stemningsprøve (docs/demo/stemning.html)
 - [x] Milepæl 1: Fundament (op til 4 riddere går rundt i arena, gamepad + 2x tastatur, tune-panel F2, deploy-workflow)
-- [x] Milepæl 2: Kamp-laboratoriet (hug/stik i 3 højder, blok, parade+modstød, udholdenhed, lemmer, blod, Den Sorte, runder). Venter på Kims fornemmelse.
+- [x] Milepæl 2: Kamp-laboratoriet, nu i 2D (hug/stik i 3 højder, blok, parade+modstød, udholdenhed, lemmer, blod, Den Sorte, kø). Venter på Kims fornemmelse.
 - [ ] Milepæl 3: Kortet (næste)
 - [ ] Milepæl 4: Indhold
 - [ ] Milepæl 5: Slutspil
@@ -29,7 +30,7 @@ Lokal multiplayer (1-4 spillere, gamepad først) low-poly 3D-browserspil. Åndel
 
 ## Kode
 - `npm run check` = build + Vitest + Playwright. Alle tal i `src/data/tuning.ts` (tune-panel F2).
-- Kampregler er ren logik i `src/combat/fighter.ts` (testes uden grafik); `?poser` viser alle stillinger.
+- Kampregler er ren logik i `src/combat/fighter.ts` (testes uden grafik); tegning i `src/render/`; `?poser` viser alle stillinger.
 - Playwright-tests bruger falske controllere (`navigator.getGamepads` mockes) og `window.__moonknight.snapshot()`.
 
 ## Arbejdsregler

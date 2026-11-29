@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { emptyControls, type Controls, type Height } from '../src/core/input';
 import { DEFAULT_TUNING, type Tuning } from '../src/data/tuning';
-import { applyControls, makeFighter, moveFighter, pickPart, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from '../src/combat/fighter';
+import { applyControls, makeFighter, moveFighter, pickPart, resolveBodies, resolveStrikes, updateFighter, type CombatEvent, type Fighter } from '../src/combat/fighter';
 
 const base = { damage: 1, stamina: 1, hp: 1, speed: 1 };
 const T = (o: Partial<Tuning> = {}): Tuning => ({ ...DEFAULT_TUNING, severChance: 0, severWoundBonus: 0, ...o });
 
 /** To riddere 1,6 m fra hinanden, vendt mod hinanden. */
 function duel(t: Tuning) {
-  const a = makeFighter(1, 'A', base, 0, 0, 0, t); // vender mod +z
-  const b = makeFighter(2, 'B', base, 0, 1.6, Math.PI, t); // vender mod -z
+  const a = makeFighter(1, 'A', base, 0, 0, 1, t); // vender mod højre
+  const b = makeFighter(2, 'B', base, 1.6, 0, -1, t); // vender mod venstre
   return { a, b };
 }
 
@@ -33,12 +33,13 @@ function run(fs: Fighter[], t: Tuning, secs: number, controls: (f: Fighter, step
       updateFighter(f, 1 / 120, t, ev);
       moveFighter(f, nearest(f, fs), t, 1 / 120);
     }
+    resolveBodies(fs, t.arenaHalfWidth, t.arenaHalfDepth);
     resolveStrikes(fs, t, rnd, ev);
   }
   return ev;
 }
 function nearest(f: Fighter, fs: Fighter[]) {
-  return fs.filter((g) => g !== f).sort((p, q) => Math.hypot(p.body.x - f.body.x, p.body.z - f.body.z) - Math.hypot(q.body.x - f.body.x, q.body.z - f.body.z))[0] ?? null;
+  return fs.filter((g) => g !== f).sort((p, q) => Math.abs(p.body.x - f.body.x) - Math.abs(q.body.x - f.body.x))[0] ?? null;
 }
 const types = (ev: CombatEvent[]) => ev.map((e) => e.type);
 
@@ -67,7 +68,7 @@ describe('angreb', () => {
   it('et hug i luften er en bom', () => {
     const t = T();
     const { a, b } = duel(t);
-    b.body.z = 8;
+    b.body.x = 8;
     const ev = run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true }) : undefined));
     expect(types(ev)).toContain('whiff');
     expect(b.hp).toBe(b.maxHp);
@@ -76,7 +77,7 @@ describe('angreb', () => {
   it('knaptryk huskes kort, mens man er optaget', () => {
     const t = T();
     const { a, b } = duel(t);
-    b.body.z = 8;
+    b.body.x = 8;
     // Tryk igen lige før det første hug er færdigt.
     const total = t.hugWindup + t.hugActive + t.hugRecovery;
     const pressAt = Math.round((total - 0.08) * 120);
@@ -88,7 +89,7 @@ describe('angreb', () => {
 
   it('Slangen (hurtigere angreb) har kortere optræk', () => {
     const t = T();
-    const s = makeFighter(1, 'S', { ...base, speed: 1.12 }, 0, 0, 0, t);
+    const s = makeFighter(1, 'S', { ...base, speed: 1.12 }, 0, 0, 1, t);
     const ev: CombatEvent[] = [];
     applyControls(s, ctrl({ attack: true, height: 1 }), t, ev);
     expect(s.stateDur).toBeCloseTo(t.hugWindup / 1.12);
@@ -133,8 +134,8 @@ describe('blok', () => {
     const t = T();
     const { a, b } = duel(t);
     // B er låst på C foran sig; A kommer bagfra.
-    const c = makeFighter(3, 'C', base, 0, 2.6, Math.PI, t);
-    b.body.facing = 0;
+    const c = makeFighter(3, 'C', base, 2.6, 0, -1, t);
+    b.body.dir = 1;
     const ev = run([a, b, c], t, 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : f === a && i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
     expect(ev.find((e) => e.type === 'hit')).toMatchObject({ f: 1, target: 2 });
   });
@@ -183,6 +184,53 @@ describe('parade og modstød', () => {
     const ev = run([a, b], t, 0.2, (f, i) => (f === b && i === 0 ? ctrl({ special: true }) : undefined));
     expect(types(ev)).toContain('noRiposte');
     expect(b.state).toBe('ready');
+  });
+});
+
+describe('bevægelse på kamppladsen', () => {
+  it('ridderen vender altid mod modstanderen, også når han går væk', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const c = emptyControls();
+    c.moveX = -1; // væk fra B
+    run([a, b], t, 1, (f) => (f === a ? c : undefined));
+    expect(a.body.dir).toBe(1);
+    expect(a.body.x).toBeLessThan(-0.5);
+    // Baglæns er langsommere end forlæns.
+    expect(Math.abs(a.body.vx)).toBeCloseTo(t.walkSpeed * t.backpedalFactor, 1);
+  });
+  it('op og ned på stikket flytter i dybden', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const c = emptyControls();
+    c.moveY = 1; // op = ind i billedet
+    run([a, b], t, 0.6, (f) => (f === a ? c : undefined));
+    expect(a.body.z).toBeLessThan(-0.3);
+    expect(a.body.dir).toBe(1);
+  });
+  it('vender rundt, når man går forbi modstanderen', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    a.body.x = 3;
+    run([a, b], t, 0.1, () => undefined);
+    expect(a.body.dir).toBe(-1);
+  });
+  it('står man forskudt i dybden, rammer hugget ikke', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    b.body.z = 1.2;
+    const ev = run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true }) : undefined));
+    expect(types(ev)).toContain('whiff');
+  });
+  it('kan ikke gå ud af banen', () => {
+    const t = T();
+    const { a, b } = duel(t);
+    const c = emptyControls();
+    c.moveX = -1;
+    c.moveY = -1;
+    run([a, b], t, 12, (f) => (f === a ? c : undefined));
+    expect(a.body.x).toBeGreaterThanOrEqual(-t.arenaHalfWidth);
+    expect(a.body.z).toBeLessThanOrEqual(t.arenaHalfDepth);
   });
 });
 
@@ -273,8 +321,8 @@ describe('krop og død', () => {
   it('Ravnen gør mere skade end en almindelig ridder', () => {
     const t = T();
     const hitWith = (dmg: number) => {
-      const a = makeFighter(1, 'A', { ...base, damage: dmg }, 0, 0, 0, t);
-      const b = makeFighter(2, 'B', base, 0, 1.6, Math.PI, t);
+      const a = makeFighter(1, 'A', { ...base, damage: dmg }, 0, 0, 1, t);
+      const b = makeFighter(2, 'B', base, 1.6, 0, -1, t);
       run([a, b], t, 1, (f, i) => (f === a && i === 0 ? ctrl({ attack: true, height: 0 }) : undefined), () => 0.9);
       return b.maxHp - b.hp;
     };

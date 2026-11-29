@@ -10,10 +10,9 @@ declare global {
   }
 }
 
-function webglOk(): boolean {
+function canvasOk(): boolean {
   try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    return !!document.createElement('canvas').getContext('2d');
   } catch {
     return false;
   }
@@ -26,7 +25,7 @@ function boot(): void {
     void import('./debug/poser').then((m) => m.runPoser(canvas));
     return;
   }
-  if (!webglOk()) {
+  if (!canvasOk()) {
     document.getElementById('fatal')!.hidden = false;
     document.getElementById('title')!.hidden = true;
     return;

@@ -37,7 +37,7 @@ Kort (på tur) → Begivenhed (monster / skat / by / anden spiller) → Kamp (re
 ### 3.3 Kampe (realtid) – SPILLETS VIGTIGSTE DEL
 Følelsen i kampen er alfa og omega. Intet andet i spillet er vigtigere. Den skal tunes med hænderne på en controller, ikke på papir (se 3.6).
 
-- Kampen foregår i en lille 3D-arena, der ser ud som feltet, hvor den startede (mark, skov, mose, klippe, ruin, by).
+- Kampen ses fra siden i 2D på en kampplads med dybde (man går til siden og op/ned), og ridderen vender altid mod modstanderen. Pladsen ser ud som feltet, hvor den startede (mark, skov, mose, klippe, ruin, by).
 - 1 mod 1 eller 1 mod en lille gruppe monstre. Spiller mod spiller, når to riddere lander på samme felt.
 - **Grundhandlinger (alle riddere):**
   - Højt hug, mellemhug, lavt hug, stik
@@ -133,8 +133,8 @@ Gamepad-forslag til kamp:
 - **Spillerne skriver selv fortællingen.** Spillet blander sig ikke i, om to venner samarbejder om at redde riget, eller om én stikker alle i ryggen. Spillerne kan lave deres egne regler ("ingen går til alteret, før alle har plade"), og spillet skal kunne bære det.
 
 ## 8. Teknik
-- **Three.js + TypeScript + Vite** som et browserspil.
-- **Alle modeller laves i kode** af simple former (low-poly, flat shading). Ingen eksterne assets.
+- **TypeScript + Vite + Canvas 2D** som et browserspil (Kims valg efter milepæl 2: kampe i 2D fra siden som originalen, med dybde, så man kan gå op og ned).
+- **Al grafik tegnes i kode** af flade, kantede former. Ingen eksterne assets.
 - Figurer er "dukker" af led (hoved, torso, arme, ben, våben), der animeres i kode. Så kan lemmer også ryge af.
 - Lyd og musik via Web Audio (syntese).
 - Gamepad API til controllere.

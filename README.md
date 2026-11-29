@@ -1,18 +1,18 @@
 # Moonknight
 
-Lokal multiplayer for 1-4 riddere på én skærm. Low-poly 3D i browseren, controller først.
+Lokal multiplayer for 1-4 riddere på én skærm, i browseren, controller først. Kampene ses fra siden i 2D som i originalen, på en kampplads med dybde.
 Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Spil det
 
 **https://kimboesenpetersen-max.github.io/moonknight/**
 
-Åbn linket, tryk **Fuld skærm**, og tryk på en knap for at træde ind. Alene møder du **Den Sorte** (computer-ridder). To til fire spillere kæmper alle mod alle. Sidste mand, der står, vinder runden, og en ny runde starter af sig selv.
+Åbn linket, tryk **Fuld skærm**, og tryk på en knap for at træde ind. Alene møder du **Den Sorte** (computer-ridder). Er I flere, er det altid én mod én: vinderen bliver på banen, og taberen går bag i køen. Ridderen vender altid mod modstanderen; går man væk, træder man baglæns.
 
 | | Controller | Tastatur venstre | Tastatur højre |
 |---|---|---|---|
 | Træd ind | A | Mellemrum | Enter |
-| Gå | Venstre stick / d-pad | WASD | Piletaster |
+| Gå (også op/ned i dybden) | Venstre stick / d-pad | WASD | Piletaster |
 | Højde (høj/mellem/lav) | Højre stick op/ned | R / F | PgUp / PgDn |
 | Hug | X | Mellemrum | Enter |
 | Stik | Y | E | Ø |
@@ -22,7 +22,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 **Kampen i korte træk**
 - Hug i tre højder. Mellemhug er hurtigt, men tages af enhver blok. Højt og lavt hug er tungere og går igennem en blok i forkert højde (“ÅBEN!”).
-- Skjoldet skal vende mod hugget og holdes i rigtig højde. Bagfra kan man ikke blokere.
+- Skjoldet skal holdes i rigtig højde. Man rammer kun, når man står nogenlunde på linje (samme dybde).
 - **Parade:** løft skjoldet lige før hugget lander. Angriberen vakler, og dit næste angreb bliver et lynhurtigt **modstød** med stor skade.
 - Alt koster **udholdenhed**. Løber den tør, er du udmattet: langsom, og din blok kan brydes.
 - **Kroppen:** hoved, arme og ben kan hugges af. Mister du et ben eller sværdarmen, er du nedlagt og forbløder, hvis ingen giver dig nådesstødet. Halshugning er død med det samme. Uden skjoldarm kan du ikke blokere.
@@ -48,13 +48,13 @@ Struktur:
 ```
 src/
   core/      input (gamepad+tastatur), lyd, kamera, hvem-styrer-hvem
-  combat/    kampregler (fighter), computer-ridder (ai), runder (match), arena, blod og lemmer (gore)
-  models/    low-poly ridder-dukke med led, der kan hugges af
+  combat/    kampregler (fighter), computer-ridder (ai), runder og kø (match)
+  render/    2D-tegning: ridder-skelet (knight2d), kampplads (stage), blod og lemmer (effects2d)
   ui/        HUD, svævende tekster og tune-panel
   data/      riddere, taster, alle justerbare tal
 ```
 
-Ingen eksterne assets: alle modeller og al lyd laves i kode.
+Ingen eksterne assets og ingen 3D-motor: al grafik tegnes med Canvas 2D, og al lyd syntetiseres i kode.
 
 ## Udgivelse
 
