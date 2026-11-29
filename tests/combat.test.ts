@@ -332,6 +332,24 @@ describe('udholdenhed', () => {
 });
 
 describe('krop og død', () => {
+  it('et højt hug mod en frisk, blokerende ridder dræber sjældent i ét slag', () => {
+    const t = { ...DEFAULT_TUNING };
+    let dead = 0;
+    const N = 2000;
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let n = 0; n < N; n++) {
+      const a = makeFighter(1, 'A', base, 0, 0, 1, t);
+      const b = makeFighter(2, 'B', base, 1.6, 0, -1, t);
+      run([a, b], t, 1, (f, i) => (f === b ? ctrl({ block: true }) : i === 0 ? ctrl({ attack: true, height: 1 }) : undefined), rnd);
+      expect(b.hp).toBeLessThan(b.maxHp); // højt hug går igennem blokken
+      if (b.state === 'dead') dead++;
+    }
+    // Kun halshugning kan dræbe i ét slag: ca. 1 ud af 15.
+    expect(dead / N).toBeGreaterThan(0.03);
+    expect(dead / N).toBeLessThan(0.1);
+  });
+
   it('lavt hug rammer benene, højt rammer oftest hoved eller arme', () => {
     const lost = { head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false };
     expect(['legL', 'legR']).toContain(pickPart('hug', -1, () => 0.1, lost));

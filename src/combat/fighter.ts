@@ -487,13 +487,14 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
   const part = pickPart(a.kind, a.height, rnd, g.lost);
   const partMul = part === 'head' ? t.headMultiplier : part === 'torso' ? 1 : t.limbMultiplier;
   const damage = damageFor(a.kind, a.height, t) * f.mods.damage * partMul * (open ? t.wrongBlockBonus : 1) * (1 - t.armorReduction);
+  const hpBefore = g.hp;
   g.hp -= damage;
   events.push({ type: 'hit', f: f.id, target: g.id, part, damage, kind: a.kind, height: a.height, open });
 
   let severed = false;
   if (part !== 'torso' && damage >= t.severMinDamage && (a.kind === 'hug' || part !== 'head')) {
-    // En frisk ridder mister sjældent et lem; en såret og træt ridder meget lettere.
-    const worn = 0.35 + 0.65 * (1 - Math.max(0, g.hp) / g.maxHp);
+    // En frisk ridder mister sjældent et lem; en såret ridder meget lettere (målt før slaget).
+    const worn = 0.35 + 0.65 * (1 - Math.max(0, hpBefore) / g.maxHp);
     const chance = t.severChance * (damage / 30) * worn + g.wounds[part] * t.severWoundBonus;
     if (rnd() < chance) severed = true;
   }
