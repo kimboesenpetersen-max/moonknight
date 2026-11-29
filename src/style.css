@@ -354,3 +354,10 @@ body.on-map #ver { display: none; }
 #panel .keys { color: var(--dim); font-size: 0.75em; text-align: center; margin-top: 0.8em; }
 #panel .stats { display: flex; flex-wrap: wrap; gap: 0.3em 1em; justify-content: center; color: var(--dim); font-size: 0.82em; margin-bottom: 0.4em; }
 #panel .stats b { color: var(--ink); }
+
+/* På kortet: små kort uden hjælpetekst, og kun dem, der er med */
+body.on-map .card .help, body.on-map .card .device { display: none; }
+body.on-map .card.empty { visibility: hidden; }
+body.on-map .card { padding: 0.35em 0.7em 0.4em; }
+body.on-map #mapbar { padding: 0.25em 1em; }
+.mapbar-log { color: var(--ink); font-size: 0.85em; margin-top: 0.15em; font-style: italic; max-width: 60em; }

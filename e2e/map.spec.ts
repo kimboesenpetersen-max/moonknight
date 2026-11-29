@@ -84,7 +84,7 @@ test('menuen: træd ind, vælg Eventyr, og gå frit rundt', async ({ page }) => 
   await expect.poll(async () => (await snap(page)).adventure!.turn).toBe(1);
   await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('#mapbar')).toContainText('Ulvens tur');
-  await expect(page.locator('#log')).toContainText('lejr');
+  await expect(page.locator('#mapbar')).toContainText('lejr');
 });
 
 test('menuen kan også vælge Kamp-laboratoriet, og Esc går tilbage', async ({ page }) => {

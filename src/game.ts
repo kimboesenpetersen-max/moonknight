@@ -278,8 +278,15 @@ export class Game {
     }
     this.syncPanel();
     this.time += dt;
-    this.mapView.layout(adv.map, this.stage.w, this.stage.h, 70, 150);
+    this.mapView.layout(adv.map, this.stage.w, this.stage.h, 58, this.mapBottom());
     this.mapView.draw(adv, this.stage.dpr, this.time, dt);
+  }
+
+  /** Plads til spillerkortene under kortet (de er små på kortet). */
+  private mapBottom(): number {
+    const el = typeof document !== 'undefined' ? document.getElementById('cards') : null;
+    const h = el ? el.getBoundingClientRect().height : 90;
+    return Math.min(this.stage.h * 0.22, h + 16);
   }
 
   private deviceOf(c: Controls, state: Map<DeviceId, Controls>): DeviceId {

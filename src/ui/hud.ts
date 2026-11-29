@@ -91,7 +91,7 @@ export class Hud {
     this.menuButtons.forEach((b, i) => b.classList.toggle('active', i === this.game.menuIndex));
     this.joinbar.hidden = !(mode === 'lab' && n < 4);
     this.mapbar.hidden = !(mode === 'map' || mode === 'fight');
-    this.log.hidden = mode !== 'map';
+    this.log.hidden = true;
     document.body.classList.toggle('playing', mode !== 'title');
     document.body.classList.toggle('on-map', mode === 'map');
     this.updateMapbar();
@@ -273,6 +273,9 @@ export class Hud {
     who.style.color = KNIGHTS[h.slot].css;
     top.append(who, el('span', undefined, ` · Runde ${adv.round} · `), el('span', adv.bloodMoon ? 'blood' : undefined, moon));
     this.mapbar.append(top, el('div', 'mapbar-hint', hint));
+    // Seneste begivenhed står i linjen øverst, så den ikke dækker kortet.
+    const last = adv.log[adv.log.length - 1];
+    if (last) this.mapbar.append(el('div', 'mapbar-log', last));
     this.log.innerHTML = '';
     for (const line of adv.log.slice(-5)) this.log.append(el('div', undefined, line));
     // Logbogen står øverst til venstre oven på kortet.

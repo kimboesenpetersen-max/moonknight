@@ -81,21 +81,70 @@ export class MapView {
       }
       return T.Plain;
     };
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const t = riverCell[y * W + x] ? landAround(x, y) : tAt(x, y);
-      const pal = BASE[t];
-      if (t === T.Mountain) {
-        const h = map.elevation[y * W + x];
-        g.fillStyle = shade(h > 0.9 ? '#9c8270' : '#86664c', 0.9 + rnd() * 0.15);
-        g.fillRect(x * P, y * P, P + 1, P + 1);
-        continue;
+    // Malet underlag: hvert pixel slår op i et let forvrænget punkt, så grænserne mellem
+    // landskaberne bliver organiske i stedet for firkantede, og kysterne bliver bløde kurver.
+    {
+      const Q = 10; // pixels pr. celle i underlaget
+      const bw = W * Q, bh = H * Q;
+      const base = document.createElement('canvas');
+      base.width = bw;
+      base.height = bh;
+      const bg = base.getContext('2d')!;
+      const img = bg.createImageData(bw, bh);
+      const noise = valueNoise(map.seed);
+      const rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+      const PAL: Record<number, number[][]> = {};
+      for (const k of Object.keys(BASE)) PAL[+k] = BASE[+k].map(rgb);
+      const MOUNT = [rgb('#86664c'), rgb('#9c8270')];
+      // Vandfeltet: 1 i søer, 0 på land, glattet bilineært.
+      const isLake = (x: number, y: number) => {
+        const t = tAt(Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y)));
+        return t === T.Water && !riverCell[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))] ? 1 : 0;
+      };
+      const lake = new Float32Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) lake[y * W + x] = isLake(x, y);
+      const lakeAt = (fx: number, fy: number) => {
+        const x0 = Math.max(0, Math.min(W - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(H - 1, Math.floor(fy)));
+        const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+        const u = Math.max(0, Math.min(1, fx - x0)), v = Math.max(0, Math.min(1, fy - y0));
+        const sm = (k: number) => k * k * (3 - 2 * k);
+        const a = lake[y0 * W + x0] + (lake[y0 * W + x1] - lake[y0 * W + x0]) * sm(u);
+        const b = lake[y1 * W + x0] + (lake[y1 * W + x1] - lake[y1 * W + x0]) * sm(u);
+        return a + (b - a) * sm(v);
+      };
+      for (let py = 0; py < bh; py++) for (let px = 0; px < bw; px++) {
+        const fx = px / Q, fy = py / Q;
+        // Forvrængning (to oktaver) giver bløde, krogede grænser.
+        const wx = (noise(fx * 0.35, fy * 0.35) - 0.5) * 1.6 + (noise(fx * 1.3 + 9, fy * 1.3) - 0.5) * 0.5;
+        const wy = (noise(fx * 0.35 + 31, fy * 0.35 + 17) - 0.5) * 1.6 + (noise(fx * 1.3, fy * 1.3 + 9) - 0.5) * 0.5;
+        const cx = Math.max(0, Math.min(W - 1, Math.floor(fx + wx))), cy = Math.max(0, Math.min(H - 1, Math.floor(fy + wy)));
+        let t = tAt(cx, cy);
+        if (t === T.Water) t = riverCell[cy * W + cx] ? landAround(cx, cy) : T.Plain;
+        if (t === T.Road) t = landAround(cx, cy) === T.Road ? T.Plain : landAround(cx, cy);
+        let col: number[];
+        if (t === T.Mountain) col = map.elevation[cy * W + cx] > 0.9 ? MOUNT[1] : MOUNT[0];
+        else if (t === T.Field) {
+          const lx = Math.floor((fx + wx * 0.3 + Math.sin(fy * 0.7) * 1.3) / 3), ly = Math.floor((fy + wy * 0.3 + Math.sin(fx * 0.5) * 1.1) / 2.4);
+          col = PAL[t][Math.abs(lx * 7 + ly * 13) % PAL[t].length];
+        } else col = PAL[t][Math.floor(noise(fx * 0.8 + 50, fy * 0.8) * PAL[t].length * 0.999)];
+        // Malerisk struktur: store pletter og fine strøg.
+        let k = 0.86 + noise(fx * 0.6 + 70, fy * 0.6) * 0.2 + (noise(fx * 4, fy * 4 + 70) - 0.5) * 0.12;
+        // Søer
+        const wv = lakeAt(fx + wx * 0.35 - 0.5, fy + wy * 0.35 - 0.5);
+        let r = col[0] * k, gg = col[1] * k, b = col[2] * k;
+        if (wv > 0.5) {
+          const deep = Math.min(1, (wv - 0.5) * 3);
+          r = 47 - deep * 22; gg = 111 - deep * 40; b = 142 - deep * 30;
+          k = 0.92 + noise(fx * 2 + 5, fy * 6) * 0.16;
+          r *= k; gg *= k; b *= k;
+          if (wv < 0.56) { r = 225; gg = 238; b = 240; } // skum langs kysten
+        } else if (wv > 0.43) { r *= 0.55; gg *= 0.55; b *= 0.5; } // mørk kystkant (tegnefilmsstreg)
+        const i = (py * bw + px) * 4;
+        img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = 255;
       }
-      // Marker: samme farve i lapper på 3x3 celler, så det ligner agre.
-      // Agrene er skæve lapper: forskyd skellene med en jævn bølge.
-      const fx = Math.floor((x + Math.sin(y * 0.7) * 1.3) / 3), fy = Math.floor((y + Math.sin(x * 0.5) * 1.1) / 2.4);
-      const idx = t === T.Field ? Math.abs(fx * 7 + fy * 13) % pal.length : Math.floor(rnd() * pal.length);
-      g.fillStyle = shade(pal[idx], 0.92 + rnd() * 0.16);
-      g.fillRect(x * P, y * P, P + 1, P + 1);
+      bg.putImageData(img, 0, 0);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(base, 0, 0, W * P, H * P);
     }
     // Relief: skygger og lys fra højdekortet (lyset falder skråt fra øverst til venstre), så
     // bjerge og bakker ser ud til at rejse sig fra kortet.
@@ -137,24 +186,19 @@ export class MapView {
       if (t === T.Desert) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,50,20,0.35)' : 'rgba(230,190,120,0.3)'; g.fillRect(x * P, y * P, 2, 2); }
       else if (t === T.Plain) { g.fillStyle = rnd() < 0.5 ? 'rgba(20,35,10,0.35)' : 'rgba(150,170,80,0.25)'; g.fillRect(x * P, y * P, 2, 2); }
     }
-    // Vand: lysere midte, skum langs kanten
+    // Vand: små bølger på søerne
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (tAt(x, y) !== T.Water || riverCell[y * W + x]) continue;
-      if (rnd() < 0.4) {
-        g.strokeStyle = 'rgba(200,230,245,0.45)';
+      let inner = true;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (tAt(x + dx, y + dy) !== T.Water) inner = false;
+      if (inner && rnd() < 0.35) {
+        g.strokeStyle = 'rgba(200,230,245,0.4)';
         g.lineWidth = 1.5;
         const X = x * P + rnd() * P, Y = y * P + rnd() * P;
         g.beginPath();
         g.moveTo(X - 4, Y);
         g.quadraticCurveTo(X, Y - 3, X + 4, Y);
         g.stroke();
-      }
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const n = tAt(x + dx, y + dy);
-        if ((n !== T.Water || riverCell[(y + dy) * W + x + dx]) && n !== -1) {
-          g.fillStyle = 'rgba(225,240,245,0.75)';
-          g.fillRect(x * P + (dx === 1 ? P - 3 : 0), y * P + (dy === 1 ? P - 3 : 0), dx ? 3 : P, dy ? 3 : P);
-        }
       }
     }
     // Floder: lyse, slyngede vandløb med skum langs bredden.
@@ -232,6 +276,21 @@ export class MapView {
     const vx = this.cx - this.w / 2 / z, vy = this.cy - this.h / 2 / z;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(land, vx * P, vy * P, (this.w / z) * P, (this.h / z) * P, 0, 0, this.w, this.h);
+    // Mørk vignet over kortet og en tyk ramme: dystert, som et gammelt kort i stearinlys.
+    {
+      const x0 = this.sx(0), y0 = this.sy(0), x1 = this.sx(map.width), y1 = this.sy(map.height);
+      const vg = ctx.createRadialGradient((x0 + x1) / 2, (y0 + y1) / 2, Math.min(x1 - x0, y1 - y0) * 0.35, (x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) * 0.55);
+      vg.addColorStop(0, 'rgba(10,4,8,0)');
+      vg.addColorStop(1, adv.bloodMoon ? 'rgba(70,0,0,0.6)' : 'rgba(10,4,8,0.6)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.lineWidth = Math.max(4, z * 0.6);
+      ctx.strokeStyle = '#1a0e0a';
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.lineWidth = Math.max(1.5, z * 0.15);
+      ctx.strokeStyle = adv.bloodMoon ? '#a02818' : '#6a4a2a';
+      ctx.strokeRect(x0 + z * 0.45, y0 + z * 0.45, x1 - x0 - z * 0.9, y1 - y0 - z * 0.9);
+    }
 
     // Hvor langt den aktive ridder kan nå på åbent land endnu.
     const cur = adv.current;
@@ -265,7 +324,7 @@ export class MapView {
 
   private drawPlace(p: Place, adv: Adventure, time: number): void {
     const { ctx } = this;
-    const X = this.sx(p.x), Y = this.sy(p.y), s = this.zoom * 0.75;
+    const X = this.sx(p.x), Y = this.sy(p.y), s = this.zoom * 1.05;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = Math.max(1.2, s * 0.1);
@@ -386,13 +445,17 @@ export class MapView {
         break;
       }
     }
-    ctx.font = `600 ${Math.max(9, this.zoom * 0.85)}px system-ui, sans-serif`;
+    // Navneskilt: lys skrift med mørk kant, så det kan læses på et tv på afstand.
+    const fs = Math.max(11, this.zoom * 1.25);
+    ctx.font = `700 ${fs}px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif`;
     ctx.textAlign = 'center';
     const label = p.kind === 'castle' ? `${KNIGHTS[p.owner!].name}s borg` : p.name;
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillText(label, X + 1, Y + s * 1.9 + 1);
-    ctx.fillStyle = 'rgba(233,220,198,0.9)';
-    ctx.fillText(label, X, Y + s * 1.9);
+    const ly = Y + s * 1.55 + fs * 0.8;
+    ctx.lineWidth = Math.max(3, fs * 0.28);
+    ctx.strokeStyle = 'rgba(12,7,9,0.85)';
+    ctx.strokeText(label, X, ly);
+    ctx.fillStyle = p.kind === 'castle' ? KNIGHTS[p.owner!].css : p.kind === 'cave' && p.looted ? '#8a7e74' : '#f0e4cc';
+    ctx.fillText(label, X, ly);
   }
 
   /** Ridderen som lille, gående figur (samme tegning som i kampene). */
@@ -415,7 +478,7 @@ export class MapView {
     const pose = { state: 'ready' as const, attackKind: null, attackHeight: 0 as const, progress: 0, blocking: false, height: 0 as const, walkPhase: w.phase, walk: walking ? 1 : 0, exhausted: false, lost: NONE, time: time + h.slot };
     dampPose(w.joints, targetPose(pose), 14, dt);
     const active = adv.current === h;
-    const X = this.sx(h.x), Y = this.sy(h.y), s = Math.max(16, this.zoom * 2.3);
+    const X = this.sx(h.x), Y = this.sy(h.y), s = Math.max(20, this.zoom * 3.1);
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
     ctx.ellipse(X, Y, s * 0.5, s * 0.16, 0, 0, Math.PI * 2);
@@ -573,12 +636,6 @@ function coins(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): 
   }
 }
 
-function shade(hexColor: string, k: number): string {
-  const n = parseInt(hexColor.slice(1), 16);
-  const r = Math.min(255, ((n >> 16) & 255) * k), g = Math.min(255, ((n >> 8) & 255) * k), b = Math.min(255, (n & 255) * k);
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
-}
-
 /** Månehjertet: en pulserende, rød sten. dim = sovende (uden for Blodmånen). */
 function heartGem(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, time: number, dim = false): void {
   const beat = 1 + (dim ? 0 : 0.12 * Math.max(0, Math.sin(time * 5)) ** 4);
@@ -601,4 +658,20 @@ function heartGem(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
   ctx.ellipse(x - R * 0.35, y - R * 0.35, R * 0.18, R * 0.1, -0.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+}
+
+/** Glat værdistøj i [0,1] (til malet struktur og bløde grænser). */
+function valueNoise(seed: number): (x: number, y: number) => number {
+  const N = 256;
+  const r = makeRng(seed * 7 + 3);
+  const tab = new Float32Array(N * N);
+  for (let i = 0; i < tab.length; i++) tab[i] = r();
+  return (x: number, y: number) => {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const u = x - xi, v = y - yi;
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    const a = tab[((yi & 255) * N) + (xi & 255)], b = tab[((yi & 255) * N) + ((xi + 1) & 255)];
+    const c = tab[(((yi + 1) & 255) * N) + (xi & 255)], d = tab[(((yi + 1) & 255) * N) + ((xi + 1) & 255)];
+    return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
+  };
 }
