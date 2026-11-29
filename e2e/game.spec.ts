@@ -60,8 +60,8 @@ test('to spillere på ét tastatur', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('#title')).toBeHidden();
   await expect(page.locator('#joinbar')).toBeVisible();
+  await expect.poll(async () => (await snap(page)).players.map((p) => p.name), { timeout: 15_000 }).toEqual(['Ravnen', 'Ulven']);
   let s = await snap(page);
-  expect(s.players.map((p) => p.name)).toEqual(['Ravnen', 'Ulven']);
   const [r0, u0] = s.players;
 
   await page.keyboard.down('KeyW');
