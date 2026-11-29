@@ -109,23 +109,19 @@ describe('blok', () => {
     return { a, b, ev, t };
   };
 
-  it('høj blok tager højt hug', () => {
-    const { b, ev } = blockRun(1, 1);
+  it('blokken tager et mellemhug', () => {
+    const { b, ev } = blockRun(0, 1);
     expect(types(ev)).toContain('block');
     expect(b.hp).toBe(b.maxHp);
     expect(b.stamina).toBeLessThan(b.maxStamina);
   });
-  it('lav blok tager lavt hug', () => {
+  it('blokken tager et lavt hug', () => {
     const { b, ev } = blockRun(-1, -1);
     expect(types(ev)).toContain('block');
     expect(b.hp).toBe(b.maxHp);
   });
-  it('mellemhug tages af begge blokke', () => {
-    expect(types(blockRun(0, 1).ev)).toContain('block');
-    expect(types(blockRun(0, -1).ev)).toContain('block');
-  });
-  it('forkert højde er et åbent hul med ekstra skade', () => {
-    const { b, ev } = blockRun(-1, 1);
+  it('slag oppefra kan ikke blokeres: man er åben og tager ekstra skade', () => {
+    const { b, ev } = blockRun(1, 1);
     const hit = ev.find((e) => e.type === 'hit');
     expect(hit && hit.type === 'hit' && hit.open).toBe(true);
     expect(b.hp).toBeLessThan(b.maxHp);
@@ -139,19 +135,18 @@ describe('blok', () => {
     const ev = run([a, b, c], t, 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : f === a && i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
     expect(ev.find((e) => e.type === 'hit')).toMatchObject({ f: 1, target: 2 });
   });
-  it('uden skjoldarm ingen blok', () => {
+  it('uden venstre arm kan man stadig blokere med sværdet', () => {
     const t = T();
     const { a, b } = duel(t);
-    b.lost.shieldArm = true;
-    const ev = run([a, b], t, 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : i === 0 ? ctrl({ attack: true, height: 1 }) : undefined));
-    expect(b.blocking).toBe(false);
-    expect(types(ev)).toContain('hit');
+    b.lost.offArm = true;
+    const ev = run([a, b], t, 1.4, (f, i) => (f === b ? ctrl({ block: true }) : i === 48 ? ctrl({ attack: true, height: 0 }) : undefined));
+    expect(types(ev)).toContain('block');
   });
   it('blokken brydes, når udholdenheden ikke rækker', () => {
     const t = T();
     const { a, b } = duel(t);
     b.stamina = 1;
-    const ev = run([a, b], t, 0.4 + 1, (f, i) => (f === b ? ctrl({ block: true, height: 1 }) : i === 48 ? ctrl({ attack: true, height: 1 }) : undefined));
+    const ev = run([a, b], t, 0.4 + 1, (f, i) => (f === b ? ctrl({ block: true }) : i === 48 ? ctrl({ attack: true, height: 0 }) : undefined));
     expect(types(ev)).toContain('guardbreak');
     expect(b.exhausted).toBe(true);
   });
@@ -161,11 +156,11 @@ describe('parade og modstød', () => {
   it('skjold løftet i sidste øjeblik parerer, angriberen vakler og modstødet gør stor skade', () => {
     const t = T();
     const { a, b } = duel(t);
-    const windupSteps = Math.round(t.hugWindup * 120);
+    const windupSteps = Math.round(t.hugWindup * t.hugMidWindupFactor * 120);
     const raise = windupSteps - Math.round(t.parryWindow * 0.5 * 120);
-    const ev = run([a, b], t, t.hugWindup + 0.05, (f, i) => {
-      if (f === a) return i === 0 ? ctrl({ attack: true, height: 1 }) : undefined;
-      return i >= raise ? ctrl({ block: true, height: 1 }) : undefined;
+    const ev = run([a, b], t, t.hugWindup * t.hugMidWindupFactor + 0.05, (f, i) => {
+      if (f === a) return i === 0 ? ctrl({ attack: true, height: 0 }) : undefined;
+      return i >= raise ? ctrl({ block: true }) : undefined;
     });
     expect(types(ev)).toContain('parry');
     expect(a.state).toBe('stagger');
@@ -267,15 +262,14 @@ describe('klassisk styring (tastatur, som originalen)', () => {
     run([a, b], t, 0.3, (f) => (f === a ? kb({ attackHeld: true, x: -1 }) : undefined));
     expect(a.body.x).toBeCloseTo(0, 1);
   });
-  it('forsvar + tilbage er høj blok, forsvar + ned er lav blok', () => {
+  it('forsvar + tilbage eller ned er blok, og man står fast imens', () => {
     const t = T();
     const { a, b } = duel(t);
     run([a, b], t, 0.1, (f) => (f === a ? kb({ defend: true, x: -1 }) : undefined));
     expect(a.blocking).toBe(true);
-    expect(a.height).toBe(1);
-    expect(a.body.x).toBeCloseTo(0, 2); // går ikke baglæns, mens han blokerer
+    expect(a.body.x).toBeCloseTo(0, 2);
     run([a, b], t, 0.1, (f) => (f === a ? kb({ defend: true, y: -1 }) : undefined));
-    expect(a.height).toBe(-1);
+    expect(a.blocking).toBe(true);
   });
   it('lavt hug tages af forsvar + ned', () => {
     const t = T();
@@ -283,13 +277,13 @@ describe('klassisk styring (tastatur, som originalen)', () => {
     const ev = run([a, b], t, 1.2, (f, i) => (f === b ? kb({ defend: true, y: -1 }) : i === 48 ? ctrl({ attack: true, height: -1 }) : undefined));
     expect(types(ev)).toContain('block');
   });
-  it('forsvar + op er en undvigelse ind i billedet, og hugget rammer ikke', () => {
+  it('forsvar + op undviger et slag oppefra, og det rammer ikke', () => {
     const t = T();
     const { a, b } = duel(t);
-    // A hugger; B undviger lige før hugget lander.
-    const dodgeAt = Math.round((t.hugWindup * t.hugMidWindupFactor - 0.1) * 120);
+    // A hugger oppefra; B undviger lige før hugget lander.
+    const dodgeAt = Math.round((t.hugWindup - 0.1) * 120);
     const ev = run([a, b], t, 1, (f, i) => {
-      if (f === a) return i === 0 ? ctrl({ attack: true, height: 0 }) : undefined;
+      if (f === a) return i === 0 ? ctrl({ attack: true, height: 1 }) : undefined;
       return i >= dodgeAt && i < dodgeAt + 10 ? kb({ defend: true, y: 1 }) : undefined;
     });
     expect(types(ev)).toContain('dodge');
@@ -339,7 +333,7 @@ describe('udholdenhed', () => {
 
 describe('krop og død', () => {
   it('lavt hug rammer benene, højt rammer oftest hoved eller arme', () => {
-    const lost = { head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false };
+    const lost = { head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false };
     expect(['legL', 'legR']).toContain(pickPart('hug', -1, () => 0.1, lost));
     expect(pickPart('hug', 1, () => 0.1, lost)).toBe('head');
     expect(pickPart('hug', 1, () => 0.1, { ...lost, head: true })).toBe('torso');
@@ -367,7 +361,7 @@ describe('krop og død', () => {
   });
   it('skjoldarm af: kæmper videre uden blok', () => {
     const { b } = severRun(1, [0.6, 0.0]);
-    expect(b.lost.shieldArm).toBe(true);
+    expect(b.lost.offArm).toBe(true);
     expect(b.state).toBe('ready');
   });
   it('en nedlagt ridder forbløder', () => {

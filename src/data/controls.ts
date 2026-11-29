@@ -75,7 +75,7 @@ export const PAD = {
 
 /** Hjælpetekster, som de vises i spillet. */
 export const HELP = {
-  pad: { move: 'Venstre stick', attack: '<b>X</b> hug · <b>Y</b> stik · <b>Højre stick</b> højde', block: '<b>RB</b> blok/parade', dodge: '<b>A</b> undvig', special: '<b>B</b> modstød', join: 'A', leave: 'Back' },
-  'kb-left': { move: 'WASD', attack: '<b>V.Ctrl</b> slå (+W højt, +S lavt, +frem stik)', block: '<b>V.Shift</b>+tilbage/ned parér', dodge: '<b>V.Shift</b>+op undvig', special: '<b>Q</b> modstød', join: 'Mellemrum', leave: '½' },
-  'kb-right': { move: 'Pile', attack: '<b>H.Ctrl/Enter</b> slå (+↑ højt, +↓ lavt, +frem stik)', block: '<b>H.Shift</b>+tilbage/ned parér', dodge: '<b>H.Shift</b>+op undvig', special: '<b>-</b> modstød', join: 'Enter', leave: 'Backspace' },
+  pad: { move: 'Venstre stick', attack: '<b>X</b> hug · <b>Y</b> stik · <b>Højre stick</b> højde', block: '<b>RB</b> blok/parade (ikke højt hug)', dodge: '<b>A</b> undvig', special: '<b>B</b> modstød', join: 'A', leave: 'Back' },
+  'kb-left': { move: 'WASD', attack: '<b>V.Ctrl</b> slå (+W højt, +S lavt, +frem stik)', block: '<b>V.Shift</b>+tilbage/ned blok/parér', dodge: '<b>V.Shift</b>+op undvig', special: '<b>Q</b> modstød', join: 'Mellemrum', leave: '½' },
+  'kb-right': { move: 'Pile', attack: '<b>H.Ctrl/Enter</b> slå (+↑ højt, +↓ lavt, +frem stik)', block: '<b>H.Shift</b>+tilbage/ned blok/parér', dodge: '<b>H.Shift</b>+op undvig', special: '<b>-</b> modstød', join: 'Enter', leave: 'Backspace' },
 } as const;

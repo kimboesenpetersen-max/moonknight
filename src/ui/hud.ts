@@ -140,7 +140,7 @@ export class Hud {
     else if (f.state === 'stagger') s = 'Vakler!';
     else if (f.state === 'dodge') s = 'Undviger!';
     else if (f.exhausted) s = 'Udmattet';
-    else s = `Garde: ${HEIGHT_NAMES[f.height]}${f.blocking ? (f.height === -1 ? ' · lav blok' : ' · høj blok') : ''}`;
+    else s = f.blocking ? 'Blokerer (skulder og ned)' : `Garde: ${HEIGHT_NAMES[f.height]}`;
     if (!connected) s = 'Controller frakoblet, sæt den i igen';
     card.status.textContent = s;
   }

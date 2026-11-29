@@ -6,13 +6,13 @@ import type { Tuning } from '../data/tuning';
 
 export type FState = 'ready' | 'windup' | 'strike' | 'recover' | 'stagger' | 'hitstun' | 'dodge' | 'down' | 'dead';
 export type AttackKind = 'hug' | 'stik' | 'riposte';
-export type Part = 'head' | 'torso' | 'swordArm' | 'shieldArm' | 'legL' | 'legR';
-export const PARTS: readonly Part[] = ['head', 'torso', 'swordArm', 'shieldArm', 'legL', 'legR'];
+export type Part = 'head' | 'torso' | 'swordArm' | 'offArm' | 'legL' | 'legR';
+export const PARTS: readonly Part[] = ['head', 'torso', 'swordArm', 'offArm', 'legL', 'legR'];
 
 export interface Attack {
   kind: AttackKind;
   height: Height;
-  /** Har ramt noget (krop, skjold eller parade). Et sværdhug stopper ved første kontakt. */
+  /** Har ramt noget (krop, blok eller parade). Et sværdhug stopper ved første kontakt. */
   done: boolean;
 }
 
@@ -82,8 +82,8 @@ export type CombatEvent =
   | { type: 'evade'; f: number; target: number }
   | { type: 'noRiposte'; f: number };
 
-const none = (): Record<Part, boolean> => ({ head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false });
-const zero = (): Record<Part, number> => ({ head: 0, torso: 0, swordArm: 0, shieldArm: 0, legL: 0, legR: 0 });
+const none = (): Record<Part, boolean> => ({ head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false });
+const zero = (): Record<Part, number> => ({ head: 0, torso: 0, swordArm: 0, offArm: 0, legL: 0, legR: 0 });
 
 export function makeFighter(id: number, name: string, mods: KnightMods, x: number, z: number, dir: 1 | -1, t: Tuning): Fighter {
   const maxHp = t.hpMax * mods.hp;
@@ -167,9 +167,9 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
 
   if (classic) {
     // Som i originalen: retningen bestemmer handlingen. Forsvar + op = undvig,
-    // forsvar + tilbage/ned = blok (parade, hvis det er i sidste øjeblik).
+    // forsvar + tilbage/ned = blok med sværdet (parade, hvis det er i sidste øjeblik).
     if (!defend || !up) f.dodgeLatch = false;
-    f.height = defend ? (down ? -1 : 1) : up ? 1 : down ? -1 : 0;
+    f.height = up ? 1 : down ? -1 : 0;
     if (defend || c?.held.attack) { f.move.x = 0; f.move.y = 0; } // man står fast, mens man slår eller forsvarer
     if (defend && up && !f.dodgeLatch && f.state === 'ready') {
       f.dodgeLatch = true;
@@ -215,7 +215,7 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
     }
   }
 
-  const wantBlock = defend && !f.lost.shieldArm && !(classic && up);
+  const wantBlock = defend && !(classic && up);
   if (wantBlock && !f.blocking) f.blockTime = 0;
   if (!wantBlock) f.blockTime = Infinity;
   f.blocking = wantBlock;
@@ -388,17 +388,17 @@ export function pickPart(kind: AttackKind, height: Height, rnd: () => number, lo
     // Stik og modstød går efter hoved og krop.
     p = height === 1 ? (r < 0.55 ? 'head' : 'torso') : height === -1 ? (r < 0.6 ? (r < 0.3 ? 'legL' : 'legR') : 'torso') : r < 0.15 ? 'head' : 'torso';
   } else if (height === 1) {
-    p = r < 0.4 ? 'head' : r < 0.55 ? 'swordArm' : r < 0.7 ? 'shieldArm' : 'torso';
+    p = r < 0.4 ? 'head' : r < 0.55 ? 'swordArm' : r < 0.7 ? 'offArm' : 'torso';
   } else if (height === -1) {
     p = r < 0.36 ? 'legL' : r < 0.72 ? 'legR' : 'torso';
   } else {
-    p = r < 0.2 ? 'swordArm' : r < 0.4 ? 'shieldArm' : 'torso';
+    p = r < 0.2 ? 'swordArm' : r < 0.4 ? 'offArm' : 'torso';
   }
   return lost[p] ? 'torso' : p;
 }
 
 const PART_LABEL: Record<Part, string> = {
-  head: 'blev halshugget', torso: 'blev hugget ned', swordArm: 'mistede sværdarmen', shieldArm: 'mistede skjoldarmen', legL: 'mistede et ben', legR: 'mistede et ben',
+  head: 'blev halshugget', torso: 'blev hugget ned', swordArm: 'mistede sværdarmen', offArm: 'mistede venstre arm', legL: 'mistede et ben', legR: 'mistede et ben',
 };
 
 /**
@@ -447,11 +447,11 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
     return;
   }
 
-  // Blok: skjoldet skal vende mod hugget og være i rigtig højde.
+  // Blok: man skal vende mod hugget.
   const frontal = g.body.dir === -nx;
-  const blockH: Height = g.height === -1 ? -1 : 1;
-  const covers = a.height === 0 || a.height === blockH;
-  const canBlock = g.blocking && g.state === 'ready' && !g.lost.shieldArm && frontal;
+  // Sværdet tager alt fra skulderen og ned. Slag oppefra kan ikke blokeres; dem må man undvige.
+  const covers = a.height !== 1;
+  const canBlock = g.blocking && g.state === 'ready' && !g.lost.swordArm && frontal;
 
   if (canBlock && covers) {
     if (g.blockTime <= t.parryWindow) {
@@ -503,7 +503,6 @@ function strike(f: Fighter, g: Fighter, t: Tuning, rnd: () => number, events: Co
     g.lost[part] = true;
     events.push({ type: 'sever', f: f.id, target: g.id, part });
     if (part === 'head') return kill(g, f.id, PART_LABEL.head, events);
-    if (part === 'shieldArm') g.blocking = false;
   }
   if (g.hp <= 0) return kill(g, f.id, severed ? PART_LABEL[part] : part === 'head' ? 'fik hjelmen flækket' : 'blev hugget ned', events);
   if (severed && (part === 'legL' || part === 'legR' || part === 'swordArm')) return down(g, f.id, PART_LABEL[part], events);

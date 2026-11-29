@@ -134,13 +134,13 @@ describe('Den Sorte (computer)', () => {
     expect(causes.size).toBeGreaterThanOrEqual(2);
   });
 
-  it('med perfekt blok og lynreaktion blokerer den et højt hug', () => {
+  it('med perfekt blok og lynreaktion blokerer den et mellemhug', () => {
     const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiParrySkill: 0, aiReaction: 0.05, aiAggression: 0, aiDodge: 0 };
     const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 1, t);
     const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 1.6, 0, -1, t);
     const brain = makeBrain(makeRng(3));
     const ev: CombatEvent[] = [];
-    const c: Controls = { moveX: 0, moveY: 0, height: 1, classic: false, held: { attack: false, thrust: false, block: false, special: false, dodge: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, dodge: false, join: false, leave: false } };
+    const c: Controls = { moveX: 0, moveY: 0, height: 0, classic: false, held: { attack: false, thrust: false, block: false, special: false, dodge: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, dodge: false, join: false, leave: false } };
     applyControls(a, c, t, ev);
     for (let i = 0; i < 20; i++) {
       const bc = aiControls(b, [a, b], brain, t, () => 0.01, 1 / 60);
@@ -148,7 +148,21 @@ describe('Den Sorte (computer)', () => {
       a.stateTime += 1 / 60;
     }
     expect(b.blocking).toBe(true);
-    expect(b.height).toBe(1);
+  });
+
+  it('mod et slag oppefra undviger den i stedet', () => {
+    const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiReaction: 0.05, aiAggression: 0 };
+    const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 1, t);
+    const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 1.6, 0, -1, t);
+    const brain = makeBrain(makeRng(3));
+    const ev: CombatEvent[] = [];
+    const c: Controls = { moveX: 0, moveY: 0, height: 1, classic: false, held: { attack: false, thrust: false, block: false, special: false, dodge: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, dodge: false, join: false, leave: false } };
+    applyControls(a, c, t, ev);
+    for (let i = 0; i < 20; i++) {
+      applyControls(b, aiControls(b, [a, b], brain, t, () => 0.01, 1 / 60), t, ev);
+      a.stateTime += 1 / 60;
+    }
+    expect(ev.some((e) => e.type === 'dodge' && e.f === 2)).toBe(true);
   });
 
   it('går efter den nedlagte for at give nådesstødet', () => {

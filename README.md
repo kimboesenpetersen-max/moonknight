@@ -14,19 +14,20 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 | Træd ind | A | Mellemrum | Enter |
 | Gå (også op/ned i dybden) | Venstre stick / d-pad | WASD | Piletaster |
 | Slå | X (højde med højre stick), Y = stik | V.Ctrl (+op højt, +ned lavt, +frem stik) | H.Ctrl eller Enter (samme retninger) |
-| Blok / parade (hold) | RB eller RT | V.Shift + tilbage (højt) eller ned (lavt) | H.Shift + tilbage eller ned |
-| Undvig | A | V.Shift + op (eller skråt op) | H.Shift + op |
+| Blok / parade (hold, skulder og ned) | RB eller RT | V.Shift + tilbage eller ned | H.Shift + tilbage eller ned |
+| Undvig (eneste værn mod høje hug) | A | V.Shift + op (eller skråt op) | H.Shift + op |
 | Modstød (lige efter parade) | B | Q (eller bare slå) | - (eller bare slå) |
 | Forlad | Back | ½ | Backspace |
 
 Tastaturet styres "klassisk" som originalen: retningen, du holder, bestemmer slaget eller forsvaret. Pas på: **Ctrl+W lukker browserfanen**. I fuld skærm låses tastaturet (Chrome/Edge), og ellers spørger browseren, før spillet lukker.
 
 **Kampen i korte træk**
-- Hug i tre højder. Mellemhug er hurtigt, men tages af enhver blok. Højt og lavt hug er tungere og går igennem en blok i forkert højde (“ÅBEN!”).
-- Skjoldet skal holdes i rigtig højde. Man rammer kun, når man står nogenlunde på linje (samme dybde).
+- Ingen skjolde: man forsvarer sig med sværdet. Blokken tager alt fra skulderen og ned (mellemhug, lave hug og stik).
+- **Slag oppefra (højt hug) kan ikke blokeres.** Dem skal man undvige. Blokerer man et højt hug, står man åben og tager ekstra skade (“ÅBEN!”).
+- Man rammer kun, når man står nogenlunde på linje (samme dybde).
 - **Parade:** løft skjoldet lige før hugget lander. Angriberen vakler, og dit næste angreb bliver et lynhurtigt **modstød** med stor skade.
 - Alt koster **udholdenhed**. Løber den tør, er du udmattet: langsom, og din blok kan brydes.
-- **Kroppen:** hoved, arme og ben kan hugges af. Mister du et ben eller sværdarmen, er du nedlagt og forbløder, hvis ingen giver dig nådesstødet. Halshugning er død med det samme. Uden skjoldarm kan du ikke blokere.
+- **Kroppen:** hoved, arme og ben kan hugges af. Mister du et ben eller sværdarmen, er du nedlagt og forbløder, hvis ingen giver dig nådesstødet. Halshugning er død med det samme.
 - **Undvigelse:** et hurtigt spring ind i (eller ud af) billedet. Et øjeblik kan man ikke rammes, men det koster udholdenhed.
 - Ridderne har hver sin fordel: Ravnen gør mere skade, Ulven har mere udholdenhed, Tyren mere liv og Slangen hurtigere angreb.
 

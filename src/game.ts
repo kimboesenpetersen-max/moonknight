@@ -30,8 +30,8 @@ export interface GameEvents {
 }
 
 const MAX_DT = 1 / 20;
-const PART_Y: Record<Part, number> = { head: 1.78, torso: 1.3, swordArm: 1.35, shieldArm: 1.35, legL: 0.5, legR: 0.5 };
-const SEVER_TEXT: Partial<Record<Part, string>> = { head: 'HALSHUGGET!', swordArm: 'SVÆRDARMEN AF!', shieldArm: 'SKJOLDARMEN AF!', legL: 'BENET AF!', legR: 'BENET AF!' };
+const PART_Y: Record<Part, number> = { head: 1.78, torso: 1.3, swordArm: 1.35, offArm: 1.35, legL: 0.5, legR: 0.5 };
+const SEVER_TEXT: Partial<Record<Part, string>> = { head: 'HALSHUGGET!', swordArm: 'SVÆRDARMEN AF!', offArm: 'ARMEN AF!', legL: 'BENET AF!', legR: 'BENET AF!' };
 const LINE = 0.022;
 
 export class Game {
@@ -208,7 +208,7 @@ export class Game {
       case 'block': {
         const g = fOf(e.target), a = fOf(e.f);
         if (!g) break;
-        const p = this.hitPoint(g, a, 'shieldArm');
+        const p = this.hitPoint(g, a, 'swordArm');
         this.fx.sparksAt(p.x, p.y, p.z, 12, false);
         this.freeze = Math.max(this.freeze, tuning.hitstopBlock);
         this.addShake(0.25);
@@ -218,7 +218,7 @@ export class Game {
       case 'parry': {
         const g = fOf(e.f), a = fOf(e.target);
         if (!g) break;
-        const p = this.hitPoint(g, a, 'shieldArm');
+        const p = this.hitPoint(g, a, 'swordArm');
         this.fx.sparksAt(p.x, p.y, p.z, 30, true);
         this.freeze = Math.max(this.freeze, tuning.hitstop * 1.6);
         this.addShake(0.4);
@@ -229,7 +229,7 @@ export class Game {
       case 'guardbreak': {
         const g = fOf(e.target), a = fOf(e.f);
         if (!g) break;
-        const p = this.hitPoint(g, a, 'shieldArm');
+        const p = this.hitPoint(g, a, 'swordArm');
         this.fx.sparksAt(p.x, p.y, p.z, 18, true);
         this.sound.clang(this.pan(g));
         this.addShake(0.5);
@@ -333,7 +333,9 @@ export class Game {
       time: this.time + f.id * 1.7,
     };
     dampPose(v.joints, targetPose(pose), poseRate(pose), dt);
-    v.rig = solve(v.joints);
+    // Begge hænder på tohåndssværdet, undtagen når han vakler, ligger ned eller mangler en arm.
+    const grip = !f.lost.swordArm && !f.lost.offArm && !['stagger', 'down', 'dead', 'hitstun'].includes(f.state);
+    v.rig = solve(v.joints, grip);
     const active = !f.lost.swordArm && (f.state === 'strike' || (f.state === 'windup' && f.stateDur > 0 && f.stateTime / f.stateDur > 0.85));
     const tip = this.worldOf(f, v.rig.tip);
     const mid = this.worldOf(f, { x: (v.rig.tip.x + v.rig.hand.x) / 2, y: (v.rig.tip.y + v.rig.hand.y) / 2 });

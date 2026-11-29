@@ -55,15 +55,16 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     if (ed > reachFor(e.attack.kind, t) + 1 || !aimed) continue;
     brain.seen = e.attack;
     const correct = rnd() < t.aiBlockSkill;
-    const right: Height = e.attack.height === -1 ? -1 : e.attack.height === 1 ? 1 : rnd() < 0.5 ? 1 : -1;
-    brain.blockHeight = correct ? right : right === 1 ? -1 : 1;
-    brain.willBlock = !self.lost.shieldArm && rnd() < 0.9;
-    // Nogle gange undviger den i stedet for at blokere.
-    brain.willDodge = self.stamina > t.dodgeStamina * 1.5 && rnd() < t.aiDodge;
+    const high = e.attack.height === 1;
+    // Rigtigt svar: blok mod lave og mellemste slag, undvig slag oppefra.
+    brain.blockHeight = 0;
+    brain.willBlock = correct ? !high : high || rnd() < 0.5;
+    brain.willDodge = self.stamina > t.dodgeStamina * 1.2 && (correct ? high || rnd() < t.aiDodge : !brain.willBlock && rnd() < 0.5);
     if (brain.willDodge) brain.willBlock = false;
+    if (!correct && rnd() < 0.15) { brain.willBlock = false; brain.willDodge = false; }
     const remaining = Math.max(0, e.stateDur - e.stateTime);
-    const parry = correct && rnd() < t.aiParrySkill;
-    // En parade kræver, at skjoldet løftes lige før hugget lander.
+    const parry = correct && brain.willBlock && rnd() < t.aiParrySkill;
+    // En parade kræver, at blokken kommer lige før hugget lander.
     brain.reactIn = parry ? Math.max(t.aiReaction * 0.5, remaining - t.parryWindow * 0.6) : t.aiReaction * (0.7 + rnd() * 0.6);
   }
   if (brain.reactIn !== Infinity) {
@@ -74,7 +75,7 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
       if (brain.willDodge && self.state === 'ready') {
         brain.willDodge = false;
         c.pressed.dodge = true;
-        c.moveY = rnd() < 0.5 ? 1 : -1;
+        c.moveY = 1;
         return c;
       }
     }
@@ -95,7 +96,7 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     brain.blockHold -= dt;
     c.held.block = true;
     c.height = brain.blockHeight;
-    // Træd lidt baglæns, mens skjoldet er oppe.
+    // Træd lidt baglæns, mens den blokerer.
     if (dist < hugReach) c.moveX = -ux * 0.5;
     return c;
   }
@@ -105,12 +106,12 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
   if (self.state === 'ready' && inRange) {
     const helpless = target.state === 'down' || target.state === 'stagger' || target.state === 'hitstun';
     const canAfford = self.stamina >= t.hugStamina * 0.8 || helpless;
-    // Hug ikke ind i et optræk, man allerede har set: løft hellere skjoldet.
+    // Hug ikke ind i et optræk, man allerede har set: forsvar dig hellere.
     const threatened = target.state === 'windup' && brain.seen === target.attack && brain.willBlock;
     if (canAfford && !threatened && (helpless || rnd() < t.aiAggression * dt)) {
       let h: Height;
       if (helpless) h = target.state === 'down' ? -1 : 1;
-      else if (target.blocking) h = target.height === -1 ? 1 : -1;
+      else if (target.blocking) h = 1;
       else { const r = rnd(); h = r < 0.38 ? 1 : r < 0.62 ? 0 : -1; }
       c.height = h;
       if (!helpless && rnd() < 0.25) c.pressed.thrust = true;

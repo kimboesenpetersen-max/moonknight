@@ -67,10 +67,10 @@ export interface Rig {
 
 export type P = { x: number; y: number };
 
-const THIGH = 0.47, SHIN = 0.47, TORSO = 0.62, UPPER = 0.32, FORE = 0.3, BLADE = 1.12;
+const THIGH = 0.47, SHIN = 0.47, TORSO = 0.62, UPPER = 0.32, FORE = 0.3, BLADE = 1.32, GRIP = 0.17;
 
 export function restPose(): Joints {
-  return { hipY: 0.93, root: 0, lean: 0.05, head: 0, sArm: 0.5, sElbow: 1.0, sword: 0.6, hArm: 0.4, hElbow: 1.1, thighN: 0.1, kneeN: -0.15, thighF: -0.1, kneeF: -0.15, cape: 0.15 };
+  return { hipY: 0.93, root: 0, lean: 0.05, head: 0, sArm: 0.5, sElbow: 1.0, sword: 0.6, hArm: -0.25, hElbow: 0.55, thighN: 0.1, kneeN: -0.15, thighF: -0.1, kneeF: -0.15, cape: 0.15 };
 }
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -95,7 +95,7 @@ function swing(kind: AttackKind, h: Height): Swing {
     };
   }
   if (h === -1) {
-    // Lavt hug: fejende ind under skjoldet mod benene.
+    // Lavt hug: fejende mod benene.
     return {
       w: { sArm: -0.5, sElbow: 0.35, sword: -0.45, lean: 0.2, hipY: 0.85, thighN: 0.45, kneeN: -0.5, thighF: -0.35 },
       s: { sArm: 0.6, sElbow: 0.1, sword: -0.1, lean: 0.5, hipY: 0.8, thighN: 0.75, kneeN: -0.6, thighF: -0.5 },
@@ -140,15 +140,14 @@ export function targetPose(p: PoseInput): Joints {
   }
 
   if (p.blocking) {
-    const low = p.height === -1;
-    j.hArm = low ? 0.05 : 1.55;
-    j.hElbow = low ? 0.15 : 0.6;
-    j.lean = low ? 0.35 : 0.1;
-    j.hipY -= low ? 0.15 : 0.03;
-    j.kneeN -= low ? 0.4 : 0.1;
-    j.kneeF -= low ? 0.4 : 0.1;
-    j.thighN += low ? 0.25 : 0.05;
-    j.sArm = 0.2; j.sElbow = 1.4; j.sword = 0.4;
+    // Sværdet holdes foran kroppen med spidsen nedad: dækker fra skulderen og ned.
+    j.sArm = 0.9; j.sElbow = 0.6; j.sword = -1.32 + (p.height === -1 ? -0.1 : 0);
+    j.hArm = 0.75; j.hElbow = 0.75;
+    j.lean = 0.12;
+    j.hipY -= 0.05;
+    j.kneeN -= 0.15;
+    j.kneeF -= 0.15;
+    j.thighN += 0.1;
   }
 
   const k = p.progress;
@@ -169,7 +168,7 @@ export function targetPose(p: PoseInput): Joints {
     j.thighN = -0.3; j.thighF = 0.25; j.kneeN = -0.3; j.kneeF = -0.2;
   }
   if (p.state === 'dodge') {
-    // Dukker sig og springer, skjoldet op foran.
+    // Dukker sig og springer.
     const e = Math.sin(Math.min(1, k) * Math.PI);
     j.hipY = 0.93 - 0.25 * e;
     j.lean = 0.45 * e;
@@ -233,8 +232,27 @@ export function dampPose(cur: Joints, target: Joints, rate: number, dt: number):
 const d = (a: number, len: number): P => ({ x: Math.sin(a) * len, y: -Math.cos(a) * len });
 const add = (a: P, b: P): P => ({ x: a.x + b.x, y: a.y + b.y });
 
+/** 2-leds-løser: albue og hånd, så hånden når målet (albuen bøjer nedad). */
+function reach(sh: P, target: P, a: number, b: number): { elbow: P; hand: P } {
+  let dx = target.x - sh.x, dy = target.y - sh.y;
+  let dist = Math.hypot(dx, dy);
+  const max = a + b - 0.001;
+  if (dist > max) { dx *= max / dist; dy *= max / dist; dist = max; }
+  dist = Math.max(dist, Math.abs(a - b) + 0.001);
+  const base = Math.atan2(dy, dx);
+  const ang = Math.acos(Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist))));
+  const e1 = { x: sh.x + Math.cos(base + ang) * a, y: sh.y + Math.sin(base + ang) * a };
+  const e2 = { x: sh.x + Math.cos(base - ang) * a, y: sh.y + Math.sin(base - ang) * a };
+  const elbow = e1.y < e2.y ? e1 : e2;
+  return { elbow, hand: { x: sh.x + dx, y: sh.y + dy } };
+}
+
 /** Regner leddenes positioner ud (vendt mod højre, fødder ved y = 0). */
-export function solve(j: Joints): Rig {
+/**
+ * Regner leddenes positioner ud. grip = begge hænder på tohåndssværdet: den frie arm
+ * findes med en lille 2-leds-løser, så hånden sidder på fæstet under sværdhånden.
+ */
+export function solve(j: Joints, grip = false): Rig {
   const hip = { x: 0, y: j.hipY };
   const up = (a: number, len: number): P => ({ x: Math.sin(a) * len, y: Math.cos(a) * len });
   const neck = add(hip, up(j.lean, TORSO));
@@ -245,9 +263,16 @@ export function solve(j: Joints): Rig {
   const hand = add(elS, d(j.sArm + j.sElbow + j.lean, FORE));
   const aSword = j.sArm + j.sElbow + j.sword + j.lean;
   const tip = add(hand, d(aSword, BLADE));
-  const elH = add(shH, d(j.hArm + j.lean, UPPER));
-  const aHForearm = j.hArm + j.hElbow + j.lean;
-  const handH = add(elH, d(aHForearm, FORE));
+  let elH = add(shH, d(j.hArm + j.lean, UPPER));
+  let aHForearm = j.hArm + j.hElbow + j.lean;
+  let handH = add(elH, d(aHForearm, FORE));
+  if (grip) {
+    const target = add(hand, d(aSword, -GRIP));
+    const ik = reach(shH, target, UPPER, FORE);
+    elH = ik.elbow;
+    handH = ik.hand;
+    aHForearm = Math.atan2(handH.x - elH.x, -(handH.y - elH.y));
+  }
   const kneeN = add(hip, d(j.thighN, THIGH));
   const footN = add(kneeN, d(j.thighN + j.kneeN, SHIN));
   const kneeF = add(hip, d(j.thighF, THIGH));
@@ -374,26 +399,19 @@ export function drawHead(ctx: CanvasRenderingContext2D, pal: Palette): void {
   poly(ctx, [-0.02, 0.24, -0.08, 0.5, -0.26, 0.52, -0.14, 0.38, -0.32, 0.36, -0.12, 0.25], pal.plume);
 }
 
-function drawShield(ctx: CanvasRenderingContext2D, pal: Palette): void {
-  // Heater-skjold set skråt forfra, lokalt centreret.
-  poly(ctx, [-0.17, 0.36, 0.17, 0.36, 0.17, 0.02, 0.0, -0.4, -0.17, 0.02], pal.cloth);
-  poly(ctx, [-0.04, 0.34, 0.04, 0.34, 0.04, -0.3, 0.0, -0.36, -0.04, -0.3], pal.plume, false);
-  joint(ctx, { x: 0, y: 0.08 }, 0.05, pal.steel);
-}
-
 function drawSword(ctx: CanvasRenderingContext2D, pal: Palette): void {
-  // Lokalt: hånd i (0,0), klingen op ad y.
-  poly(ctx, [-0.035, 0.08, 0.035, 0.08, 0.03, BLADE - 0.1, 0.0, BLADE, -0.03, BLADE - 0.1], pal.steel);
+  // Tohåndssværd. Lokalt: sværdhånden i (0,0), klingen op ad y, langt fæste nedad.
+  poly(ctx, [-0.04, 0.08, 0.04, 0.08, 0.034, BLADE - 0.12, 0.0, BLADE, -0.034, BLADE - 0.12], pal.steel);
   ctx.save();
   ctx.strokeStyle = 'rgba(80,85,95,0.9)';
   ctx.beginPath();
-  ctx.moveTo(0, 0.12);
-  ctx.lineTo(0, BLADE - 0.18);
+  ctx.moveTo(0, 0.14);
+  ctx.lineTo(0, BLADE - 0.2);
   ctx.stroke();
   ctx.restore();
-  poly(ctx, [-0.16, 0.06, 0.16, 0.06, 0.16, 0.1, -0.16, 0.1], '#9a7a3a');
-  poly(ctx, [-0.025, -0.1, 0.025, -0.1, 0.025, 0.06, -0.025, 0.06], '#3a2416');
-  joint(ctx, { x: 0, y: -0.12 }, 0.035, '#9a7a3a');
+  poly(ctx, [-0.2, 0.05, 0.2, 0.05, 0.22, 0.1, -0.22, 0.1], '#9a7a3a');
+  poly(ctx, [-0.028, -GRIP - 0.12, 0.028, -GRIP - 0.12, 0.028, 0.05, -0.028, 0.05], '#3a2416');
+  joint(ctx, { x: 0, y: -GRIP - 0.15 }, 0.045, '#9a7a3a');
 }
 
 /**
@@ -416,10 +434,11 @@ export function drawKnight(ctx: CanvasRenderingContext2D, r: Rig, pal: Palette, 
     seg(ctx, r.kneeF, r.footF, 0.085, 0.07, pal.armorDark);
     poly(ctx, [r.footF.x - 0.06, r.footF.y, r.footF.x + 0.17, r.footF.y, r.footF.x + 0.13, r.footF.y + 0.08, r.footF.x - 0.06, r.footF.y + 0.09], pal.dark);
   }
-  // Skjoldarm bag kroppen, skjoldet holdt frem.
-  if (!lost.shieldArm) {
+  // Den frie arm bag kroppen.
+  if (!lost.offArm) {
     seg(ctx, r.shH, r.elH, 0.075, 0.065, pal.armorDark);
     seg(ctx, r.elH, r.handH, 0.065, 0.055, pal.armorDark);
+    joint(ctx, r.handH, 0.06, pal.dark);
   }
 
   // Krop: brystplade og våbenkjortel
@@ -440,10 +459,6 @@ export function drawKnight(ctx: CanvasRenderingContext2D, r: Rig, pal: Palette, 
     joint(ctx, r.neck, 0.08, '#6a0a0a');
   }
 
-  // Skjoldet foran kroppen
-  if (!lost.shieldArm) {
-    at(ctx, { x: r.handH.x + 0.06, y: r.handH.y }, 0.25 * (r.aHForearm - Math.PI / 2) + 0.08, () => drawShield(ctx, pal));
-  }
 
   // Forreste ben
   if (!lost.legL) {
@@ -484,7 +499,7 @@ export function drawLimb(ctx: CanvasRenderingContext2D, part: Exclude<Part, 'tor
     seg(ctx, o, e, 0.08, 0.07, pal.armor);
     seg(ctx, e, h, 0.07, 0.06, pal.armor);
     if (part === 'swordArm') at(ctx, h, Math.PI * 0.85, () => drawSword(ctx, pal));
-    else at(ctx, h, -Math.PI / 2, () => drawShield(ctx, pal));
+    else joint(ctx, h, 0.06, pal.dark);
     joint(ctx, o, 0.07, '#6a0a0a');
   }
 }
@@ -494,7 +509,7 @@ export function limbAnchor(r: Rig, part: Exclude<Part, 'torso'>): P {
   switch (part) {
     case 'head': return r.head;
     case 'swordArm': return r.shS;
-    case 'shieldArm': return r.shH;
+    case 'offArm': return r.shH;
     default: return r.hip;
   }
 }

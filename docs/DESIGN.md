@@ -41,7 +41,7 @@ Følelsen i kampen er alfa og omega. Intet andet i spillet er vigtigere. Den ska
 - 1 mod 1 eller 1 mod en lille gruppe monstre. Spiller mod spiller, når to riddere lander på samme felt.
 - **Grundhandlinger (alle riddere):**
   - Højt hug, mellemhug, lavt hug, stik
-  - Høj blok og lav blok (blok + stick op/ned). Det forkerte valg er et åbent hul.
+  - Blok med sværdet (ingen skjolde): tager alt fra skulderen og ned. Slag oppefra kan ikke blokeres og skal undviges (forsvar + op), som i originalen.
   - Parér: blok med præcis timing → modstanderen vakler og står åben et øjeblik.
 - **Man er tung.** Ingen gratis undvigelser. En ridder i plade ruller ikke.
 - **Våbenets egen handling** (det, der før hed "specialangreb"): hvert våben har ét ekstra træk, der passer til dets stil, så valget af våben ændrer måden, man kæmper på:

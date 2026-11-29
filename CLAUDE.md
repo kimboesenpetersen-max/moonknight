@@ -4,7 +4,7 @@ Lokal multiplayer (1-4 spillere, gamepad først) 2D-browserspil (kampe fra siden
 
 - Fuldt design: `docs/DESIGN.md` (læs kun den sektion, opgaven handler om)
 - Teknik: TypeScript + Vite + Canvas 2D (ingen 3D-motor), Vitest, Playwright, deploy til GitHub Pages
-- Kampe ses fra siden i 2D som originalen, med dybde (gå op/ned), ridderen vender altid mod modstanderen. Altid 1 mod 1; flere spillere står i kø (Kims ønske).
+- Kampe ses fra siden i 2D som originalen, med dybde (gå op/ned), ridderen vender altid mod modstanderen. Altid 1 mod 1; flere spillere står i kø. Ingen skjolde: sværdblok tager skulder og ned, høje hug skal undviges (Shift+op). Tastatur: WASD, Ctrl slå (+retning), Shift forsvar (Kims ønsker).
 - Spil: https://kimboesenpetersen-max.github.io/moonknight/ (udgives automatisk fra standardgrenen `claude/festive-curie-axdaxb`)
 - Alle modeller og al lyd laves i kode. Ingen eksterne assets.
 - Tone: mørk og brutal. Ikke mildere end originalen.

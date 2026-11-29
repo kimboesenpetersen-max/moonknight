@@ -78,8 +78,7 @@ test('to spillere på ét tastatur', async ({ page }) => {
   await frames(page, 2);
   s = await snap(page);
   expect(s.players[0].blocking).toBe(true);
-  expect(s.players[0].height).toBe(-1);
-  await expect(page.locator('.card').first()).toContainText('lav blok');
+  await expect(page.locator('.card').first()).toContainText('Blokerer');
   await page.keyboard.up('KeyS');
   // Shift + op er en undvigelse ind i billedet.
   const zBefore = (await snap(page)).players[0].z;

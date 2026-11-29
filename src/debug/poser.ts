@@ -3,7 +3,7 @@ import { KNIGHTS } from '../data/knights';
 import type { Part } from '../combat/fighter';
 import { drawKnight, palette, solve, targetPose, type PoseInput } from '../render/knight2d';
 
-const none: Record<Part, boolean> = { head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false };
+const none: Record<Part, boolean> = { head: false, torso: false, swordArm: false, offArm: false, legL: false, legR: false };
 
 export function runPoser(canvas: HTMLCanvasElement): void {
   const W = innerWidth, H = innerHeight, dpr = 1;
@@ -14,7 +14,7 @@ export function runPoser(canvas: HTMLCanvasElement): void {
   ctx.fillRect(0, 0, W, H);
   const base: PoseInput = { state: 'ready', attackKind: null, attackHeight: 0, progress: 0, blocking: false, height: 0, walkPhase: 0, walk: 0, exhausted: false, lost: none, time: 0 };
   const poses: [string, Partial<PoseInput>][] = [
-    ['garde', {}], ['garde høj', { height: 1 }], ['garde lav', { height: -1 }], ['blok høj', { blocking: true, height: 1 }], ['blok lav', { blocking: true, height: -1 }], ['går', { walk: 1, walkPhase: 1.3 }],
+    ['garde', {}], ['garde høj', { height: 1 }], ['garde lav', { height: -1 }], ['blok', { blocking: true }], ['undvig', { state: 'dodge', progress: 0.5 }], ['går', { walk: 1, walkPhase: 1.3 }],
     ['højt optræk', { state: 'windup', attackKind: 'hug', attackHeight: 1, progress: 1 }], ['højt hug', { state: 'strike', attackKind: 'hug', attackHeight: 1, progress: 1 }],
     ['mellem optræk', { state: 'windup', attackKind: 'hug', attackHeight: 0, progress: 1 }], ['mellemhug', { state: 'strike', attackKind: 'hug', attackHeight: 0, progress: 1 }],
     ['lavt optræk', { state: 'windup', attackKind: 'hug', attackHeight: -1, progress: 1 }], ['lavt hug', { state: 'strike', attackKind: 'hug', attackHeight: -1, progress: 1 }],
@@ -25,7 +25,7 @@ export function runPoser(canvas: HTMLCanvasElement): void {
   poses.forEach(([label, p], i) => {
     const col = i % cols, row = Math.floor(i / cols);
     const pose = { ...base, ...p };
-    const r = solve(targetPose(pose));
+    const r = solve(targetPose(pose), !['stagger', 'down', 'dead'].includes(pose.state));
     ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (col * cw + cw * 0.4), dpr * (row * ch + ch * 0.88));
     drawKnight(ctx, r, palette(KNIGHTS[i % 4]), pose.lost, 0.022);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
