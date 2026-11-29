@@ -9,15 +9,20 @@ export interface Controls {
   moveX: number;
   moveY: number;
   height: Height;
+  /**
+   * Klassisk styring (tastatur, som originalen): retningen, man holder, bestemmer
+   * handlingen, når man slår eller holder forsvarstasten.
+   */
+  classic: boolean;
   held: Record<Action, boolean>;
   pressed: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['attack', 'thrust', 'block', 'special', 'roll', 'join', 'leave'];
+const ACTIONS: Action[] = ['attack', 'thrust', 'block', 'special', 'dodge', 'join', 'leave'];
 
 export function emptyControls(): Controls {
   const f = () => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
-  return { moveX: 0, moveY: 0, height: 0, held: f(), pressed: f() };
+  return { moveX: 0, moveY: 0, height: 0, classic: false, held: f(), pressed: f() };
 }
 
 /** Radial dødzone med genskalering, så små bevægelser stadig er bløde. */
@@ -56,7 +61,7 @@ export function readPad(p: PadLike, deadzone: number): Controls {
   c.held.thrust = btn(p, PAD.Y);
   c.held.block = btn(p, PAD.RB) || btn(p, PAD.RT);
   c.held.special = btn(p, PAD.B);
-  c.held.roll = btn(p, PAD.A);
+  c.held.dodge = btn(p, PAD.A);
   c.held.join = btn(p, PAD.A) || btn(p, PAD.START);
   c.held.leave = btn(p, PAD.BACK);
   return c;
@@ -68,7 +73,8 @@ export function readKeyboard(layout: KeyLayout, down: ReadonlySet<string>): Cont
   const x = (any(layout.right) ? 1 : 0) - (any(layout.left) ? 1 : 0);
   const y = (any(layout.up) ? 1 : 0) - (any(layout.down) ? 1 : 0);
   [c.moveX, c.moveY] = normalize(x, y);
-  c.height = any(layout.high) ? 1 : any(layout.low) ? -1 : 0;
+  c.classic = true;
+  c.height = y > 0 ? 1 : y < 0 ? -1 : 0;
   for (const a of ACTIONS) c.held[a] = any(layout.actions[a]);
   return c;
 }

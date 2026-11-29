@@ -52,6 +52,13 @@ const defs = [
   { key: 'wrongBlockBonus', label: 'Forkert blok: ekstra skade (x)', group: 'Blok og parade', min: 1, max: 3, step: 0.05, value: 1.25 },
   { key: 'blockRecoil', label: 'Angriber prelles af (s)', group: 'Blok og parade', min: 0, max: 1, step: 0.05, value: 0.25 },
 
+  // Undvigelse
+  { key: 'dodgeTime', label: 'Undvig: varighed (s)', group: 'Undvigelse', min: 0.1, max: 1.2, step: 0.01, value: 0.42 },
+  { key: 'dodgeInvuln', label: 'Undvig: kan ikke rammes i (s)', group: 'Undvigelse', min: 0, max: 1, step: 0.01, value: 0.28 },
+  { key: 'dodgeSpeed', label: 'Undvig: fart (m/s)', group: 'Undvigelse', min: 1, max: 12, step: 0.1, value: 5 },
+  { key: 'dodgeStamina', label: 'Undvig: udholdenhed', group: 'Undvigelse', min: 0, max: 60, step: 1, value: 18 },
+  { key: 'classicAimWindow', label: 'Tastatur: tid til retning efter slå (s)', group: 'Styring', min: 0, max: 0.3, step: 0.01, value: 0.08 },
+
   // Udholdenhed
   { key: 'staminaMax', label: 'Udholdenhed: maks', group: 'Udholdenhed', min: 20, max: 300, step: 5, value: 100 },
   { key: 'staminaRegen', label: 'Genopladning pr. sek', group: 'Udholdenhed', min: 0, max: 100, step: 1, value: 24 },
@@ -83,6 +90,7 @@ const defs = [
   { key: 'aiReaction', label: 'Reaktionstid (s)', group: 'Computer-ridder', min: 0.05, max: 1.5, step: 0.01, value: 0.26 },
   { key: 'aiBlockSkill', label: 'Blokerer rigtigt (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.6 },
   { key: 'aiParrySkill', label: 'Parerer (andel af blokke)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
+  { key: 'aiDodge', label: 'Undviger i stedet for blok (andel)', group: 'Computer-ridder', min: 0, max: 1, step: 0.01, value: 0.15 },
   { key: 'aiAggression', label: 'Angreb pr. sekund', group: 'Computer-ridder', min: 0, max: 4, step: 0.05, value: 0.9 },
 
   // Styring, krop og kamera

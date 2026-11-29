@@ -168,6 +168,18 @@ export function targetPose(p: PoseInput): Joints {
     j.head = -0.3;
     j.thighN = -0.3; j.thighF = 0.25; j.kneeN = -0.3; j.kneeF = -0.2;
   }
+  if (p.state === 'dodge') {
+    // Dukker sig og springer, skjoldet op foran.
+    const e = Math.sin(Math.min(1, k) * Math.PI);
+    j.hipY = 0.93 - 0.25 * e;
+    j.lean = 0.45 * e;
+    j.thighN = 0.6 * e; j.kneeN = -1.0 * e;
+    j.thighF = -0.5 * e; j.kneeF = -0.9 * e;
+    j.hArm = 1.1; j.hElbow = 0.6;
+    j.sArm = -0.2; j.sElbow = 0.6; j.sword = 0.3;
+    j.head = 0.2;
+    j.cape = 0.6;
+  }
   if (p.state === 'hitstun') {
     const e = 1 - ease(k);
     j.lean -= 0.5 * e;
@@ -204,6 +216,7 @@ export function targetPose(p: PoseInput): Joints {
 
 export function poseRate(p: PoseInput): number {
   if (p.state === 'strike') return 40;
+  if (p.state === 'dodge') return 26;
   if (p.state === 'windup') return 18;
   if (p.state === 'dead') return 6;
   if (p.state === 'down') return 7;

@@ -71,9 +71,12 @@ describe('tastatur', () => {
     expect(c.moveY).toBe(0);
     expect(c.held.join).toBe(false);
   });
-  it('R og F vælger høj og lav', () => {
-    expect(readKeyboard(KEY_LAYOUTS['kb-left'], new Set(['KeyR'])).height).toBe(1);
-    expect(readKeyboard(KEY_LAYOUTS['kb-left'], new Set(['KeyF'])).height).toBe(-1);
+  it('tastaturet bruger klassisk styring: Ctrl slår, Shift forsvarer', () => {
+    const c = readKeyboard(KEY_LAYOUTS['kb-left'], new Set(['ControlLeft', 'ShiftLeft', 'KeyW']));
+    expect(c.classic).toBe(true);
+    expect(c.held.attack).toBe(true);
+    expect(c.held.block).toBe(true);
+    expect(c.moveY).toBe(1);
   });
   it('ingen tast er bundet to steder på tværs af siderne', () => {
     const keys = (l: (typeof KEY_LAYOUTS)['kb-left']) =>

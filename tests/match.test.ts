@@ -95,7 +95,7 @@ describe('Match', () => {
     m.setEntrants([{ slot: 0, device: 'pad-0' }, { slot: 1, device: 'pad-1' }]);
     const a = m.combatants[0].fighter;
     const x = a.body.x;
-    const c: Controls = { moveX: 1, moveY: 0, height: 0, held: { attack: false, thrust: false, block: false, special: false, roll: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, roll: false, join: false, leave: false } };
+    const c: Controls = { moveX: 1, moveY: 0, height: 0, classic: false, held: { attack: false, thrust: false, block: false, special: false, dodge: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, dodge: false, join: false, leave: false } };
     m.step(0, new Map([['pad-0' as DeviceId, c]]), []);
     expect(a.body.x).toBe(x);
     expect(a.state).toBe('windup');
@@ -135,12 +135,12 @@ describe('Den Sorte (computer)', () => {
   });
 
   it('med perfekt blok og lynreaktion blokerer den et højt hug', () => {
-    const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiParrySkill: 0, aiReaction: 0.05, aiAggression: 0 };
+    const t = { ...DEFAULT_TUNING, aiBlockSkill: 1, aiParrySkill: 0, aiReaction: 0.05, aiAggression: 0, aiDodge: 0 };
     const a = makeFighter(1, 'A', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 0, 0, 1, t);
     const b = makeFighter(2, 'B', { damage: 1, stamina: 1, hp: 1, speed: 1 }, 1.6, 0, -1, t);
     const brain = makeBrain(makeRng(3));
     const ev: CombatEvent[] = [];
-    const c: Controls = { moveX: 0, moveY: 0, height: 1, held: { attack: false, thrust: false, block: false, special: false, roll: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, roll: false, join: false, leave: false } };
+    const c: Controls = { moveX: 0, moveY: 0, height: 1, classic: false, held: { attack: false, thrust: false, block: false, special: false, dodge: false, join: false, leave: false }, pressed: { attack: true, thrust: false, block: false, special: false, dodge: false, join: false, leave: false } };
     applyControls(a, c, t, ev);
     for (let i = 0; i < 20; i++) {
       const bc = aiControls(b, [a, b], brain, t, () => 0.01, 1 / 60);

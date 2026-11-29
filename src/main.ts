@@ -70,6 +70,16 @@ function boot(): void {
   soundBtn.addEventListener('click', () => setMuted(!game.sound.muted));
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) setMuted(!game.sound.muted); });
 
+  // Ctrl er slå-tasten, og Ctrl+W lukker fanen i alle browsere. Spørg, før spillet forsvinder.
+  addEventListener('beforeunload', (e) => {
+    if (game.roster.count > 0) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+  type KeyboardLock = { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void };
+  const kbLock = (navigator as unknown as { keyboard?: KeyboardLock }).keyboard;
+
   const fullBtn = document.getElementById('btn-full') as HTMLButtonElement;
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
@@ -79,6 +89,9 @@ function boot(): void {
   canvas.addEventListener('dblclick', toggleFull);
   document.addEventListener('fullscreenchange', () => {
     fullBtn.textContent = document.fullscreenElement ? 'Luk fuld skærm' : 'Fuld skærm';
+    // I fuld skærm låses tastaturet, så Ctrl+W m.fl. går til spillet i stedet for browseren.
+    if (document.fullscreenElement) void kbLock?.lock?.().catch(() => undefined);
+    else kbLock?.unlock?.();
     game.resize();
   });
   if (!document.fullscreenEnabled) fullBtn.hidden = true;

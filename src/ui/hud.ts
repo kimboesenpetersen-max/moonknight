@@ -92,7 +92,7 @@ export class Hud {
       } else {
         const h = helpFor(device);
         c.device.textContent = deviceLabel(device) + (inRound ? '' : ` · i kø${m.queue.includes(slot) ? ` (nr. ${m.queue.indexOf(slot) + 1})` : ''}`);
-        c.help.innerHTML = `<b>${h.attack}</b> hug · <b>${h.thrust}</b> stik · <b>${h.block}</b> blok · <b>${h.special}</b> modstød · <b>${h.height}</b> højde`;
+        c.help.innerHTML = `${h.attack} · ${h.block} · ${h.dodge} · ${h.special}`;
       }
     });
   }
@@ -138,6 +138,7 @@ export class Hud {
     else if (f.state === 'down') s = `Nedlagt · ${f.causeOfDeath}`;
     else if (f.riposteTimer > 0) s = 'MODSTØD NU!';
     else if (f.state === 'stagger') s = 'Vakler!';
+    else if (f.state === 'dodge') s = 'Undviger!';
     else if (f.exhausted) s = 'Udmattet';
     else s = `Garde: ${HEIGHT_NAMES[f.height]}${f.blocking ? (f.height === -1 ? ' · lav blok' : ' · høj blok') : ''}`;
     if (!connected) s = 'Controller frakoblet, sæt den i igen';

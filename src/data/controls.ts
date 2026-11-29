@@ -1,7 +1,7 @@
 // Tastaturlayout for to spillere på ét tastatur. Vi bruger KeyboardEvent.code,
 // så tasterne sidder samme fysiske sted på dansk, engelsk og tysk tastatur.
 
-export type Action = 'attack' | 'thrust' | 'block' | 'special' | 'roll' | 'join' | 'leave';
+export type Action = 'attack' | 'thrust' | 'block' | 'special' | 'dodge' | 'join' | 'leave';
 
 export interface KeyLayout {
   label: string;
@@ -14,6 +14,8 @@ export interface KeyLayout {
   actions: Record<Action, string[]>;
 }
 
+// Tastaturet bruger "klassisk" styring som originalen: én slå-tast og én forsvars-tast,
+// og retningen, man holder, bestemmer handlingen (se fighter.applyControls).
 export const KEY_LAYOUTS: Record<'kb-left' | 'kb-right', KeyLayout> = {
   'kb-left': {
     label: 'Tastatur venstre',
@@ -21,15 +23,15 @@ export const KEY_LAYOUTS: Record<'kb-left' | 'kb-right', KeyLayout> = {
     down: ['KeyS'],
     left: ['KeyA'],
     right: ['KeyD'],
-    high: ['KeyR'],
-    low: ['KeyF'],
+    high: [],
+    low: [],
     actions: {
-      attack: ['Space'],
-      thrust: ['KeyE'],
+      attack: ['ControlLeft'],
+      thrust: [],
       block: ['ShiftLeft'],
       special: ['KeyQ'],
-      roll: ['KeyC'],
-      join: ['Space'],
+      dodge: [],
+      join: ['Space', 'ControlLeft'],
       leave: ['Backquote'],
     },
   },
@@ -39,15 +41,15 @@ export const KEY_LAYOUTS: Record<'kb-left' | 'kb-right', KeyLayout> = {
     down: ['ArrowDown'],
     left: ['ArrowLeft'],
     right: ['ArrowRight'],
-    high: ['PageUp', 'Numpad8'],
-    low: ['PageDown', 'Numpad2'],
+    high: [],
+    low: [],
     actions: {
-      attack: ['Enter', 'NumpadEnter', 'Numpad0'],
-      thrust: ['Quote', 'Numpad5'],
+      attack: ['ControlRight', 'Enter', 'NumpadEnter', 'Numpad0'],
+      thrust: [],
       block: ['ShiftRight', 'Numpad1'],
       special: ['Slash', 'Numpad3'],
-      roll: ['Period', 'NumpadDecimal'],
-      join: ['Enter', 'NumpadEnter', 'Numpad0'],
+      dodge: [],
+      join: ['Enter', 'NumpadEnter', 'Numpad0', 'ControlRight'],
       leave: ['Backspace'],
     },
   },
@@ -73,7 +75,7 @@ export const PAD = {
 
 /** Hjælpetekster, som de vises i spillet. */
 export const HELP = {
-  pad: { move: 'Venstre stick', height: 'Højre stick', attack: 'X', thrust: 'Y', block: 'RB', special: 'B', join: 'A', leave: 'Back' },
-  'kb-left': { move: 'WASD', height: 'R / F', attack: 'Mellemrum', thrust: 'E', block: 'V.Shift', special: 'Q', join: 'Mellemrum', leave: '½' },
-  'kb-right': { move: 'Pile', height: 'PgUp / PgDn', attack: 'Enter', thrust: 'Ø', block: 'H.Shift', special: '-', join: 'Enter', leave: 'Backspace' },
+  pad: { move: 'Venstre stick', attack: '<b>X</b> hug · <b>Y</b> stik · <b>Højre stick</b> højde', block: '<b>RB</b> blok/parade', dodge: '<b>A</b> undvig', special: '<b>B</b> modstød', join: 'A', leave: 'Back' },
+  'kb-left': { move: 'WASD', attack: '<b>V.Ctrl</b> slå (+W højt, +S lavt, +frem stik)', block: '<b>V.Shift</b>+tilbage/ned parér', dodge: '<b>V.Shift</b>+op undvig', special: '<b>Q</b> modstød', join: 'Mellemrum', leave: '½' },
+  'kb-right': { move: 'Pile', attack: '<b>H.Ctrl/Enter</b> slå (+↑ højt, +↓ lavt, +frem stik)', block: '<b>H.Shift</b>+tilbage/ned parér', dodge: '<b>H.Shift</b>+op undvig', special: '<b>-</b> modstød', join: 'Enter', leave: 'Backspace' },
 } as const;

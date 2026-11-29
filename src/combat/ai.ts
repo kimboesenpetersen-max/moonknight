@@ -10,6 +10,7 @@ export interface Brain {
   reactIn: number;
   blockHeight: Height;
   willBlock: boolean;
+  willDodge: boolean;
   blockHold: number;
   /** Hvor tæt den vil stå lige nu; skifter, så den "danser" frem og tilbage. */
   spacing: number;
@@ -18,7 +19,7 @@ export interface Brain {
 }
 
 export function makeBrain(rnd: () => number): Brain {
-  return { seen: null, reactIn: Infinity, blockHeight: 1, willBlock: false, blockHold: 0, spacing: 0.85, spacingTimer: 1 + rnd() * 2, riposteDelay: 0 };
+  return { seen: null, reactIn: Infinity, blockHeight: 1, willBlock: false, willDodge: false, blockHold: 0, spacing: 0.85, spacingTimer: 1 + rnd() * 2, riposteDelay: 0 };
 }
 
 function nearest(self: Fighter, all: readonly Fighter[], pred: (f: Fighter) => boolean): Fighter | null {
@@ -57,6 +58,9 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     const right: Height = e.attack.height === -1 ? -1 : e.attack.height === 1 ? 1 : rnd() < 0.5 ? 1 : -1;
     brain.blockHeight = correct ? right : right === 1 ? -1 : 1;
     brain.willBlock = !self.lost.shieldArm && rnd() < 0.9;
+    // Nogle gange undviger den i stedet for at blokere.
+    brain.willDodge = self.stamina > t.dodgeStamina * 1.5 && rnd() < t.aiDodge;
+    if (brain.willDodge) brain.willBlock = false;
     const remaining = Math.max(0, e.stateDur - e.stateTime);
     const parry = correct && rnd() < t.aiParrySkill;
     // En parade kræver, at skjoldet løftes lige før hugget lander.
@@ -67,6 +71,12 @@ export function aiControls(self: Fighter, all: readonly Fighter[], brain: Brain,
     if (brain.reactIn <= 0) {
       brain.reactIn = Infinity;
       if (brain.willBlock) brain.blockHold = 0.45 + rnd() * 0.35;
+      if (brain.willDodge && self.state === 'ready') {
+        brain.willDodge = false;
+        c.pressed.dodge = true;
+        c.moveY = rnd() < 0.5 ? 1 : -1;
+        return c;
+      }
     }
   }
 

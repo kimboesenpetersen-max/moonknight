@@ -259,6 +259,18 @@ export class Game {
         this.floaters.add(SEVER_TEXT[e.part] ?? '', { x: g.body.x, y: 2.4, z: g.body.z }, 'red');
         break;
       }
+      case 'dodge': {
+        const f = fOf(e.f);
+        if (!f) break;
+        this.sound.whoosh(false, this.pan(f));
+        this.fx.puff(f.body.x, f.body.z, 6, 1.2);
+        break;
+      }
+      case 'evade': {
+        const f = fOf(e.f);
+        if (f) this.floaters.add('UNDVEG!', { x: f.body.x, y: 2.3, z: f.body.z }, 'gold');
+        break;
+      }
       case 'down': {
         const g = fOf(e.target);
         if (g) this.sound.fall(this.pan(g), 0.15);

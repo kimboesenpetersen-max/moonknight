@@ -74,14 +74,21 @@ test('to spillere på ét tastatur', async ({ page }) => {
   expect(s.players[1].dir).toBe(-1);
 
   await page.keyboard.down('ShiftLeft');
-  await page.keyboard.down('KeyF');
+  await page.keyboard.down('KeyS');
   await frames(page, 2);
   s = await snap(page);
   expect(s.players[0].blocking).toBe(true);
   expect(s.players[0].height).toBe(-1);
   await expect(page.locator('.card').first()).toContainText('lav blok');
+  await page.keyboard.up('KeyS');
+  // Shift + op er en undvigelse ind i billedet.
+  const zBefore = (await snap(page)).players[0].z;
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await snap(page)).players[0].state, { timeout: 10_000 }).toBe('dodge');
+  await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
-  await page.keyboard.up('KeyF');
+  await frames(page, 10);
+  expect((await snap(page)).players[0].z).toBeLessThan(zBefore - 0.3);
 
   await page.keyboard.press('Backquote');
   await frames(page, 2);
@@ -251,31 +258,27 @@ test('duel: træf, blok, død, sejr og ny runde', async ({ page }) => {
   await page.keyboard.up('KeyD');
   await frames(page, 6);
 
-  // Uforsvaret mellemhug: Ulven mister liv.
-  await page.keyboard.press('Space');
+  // Uforsvaret mellemhug (venstre Ctrl): Ulven mister liv.
+  await page.keyboard.press('ControlLeft');
   await expect.poll(async () => (await snap(page)).fighters[1].hp, { timeout: 30_000 }).toBeLessThan(100);
   const hpAfterHit = (await snap(page)).fighters[1].hp;
   await frames(page, 25);
 
-  // Ulven løfter skjoldet i god tid; Ravnens høje hug bliver blokeret.
+  // Ulven løfter skjoldet (højre Shift) i god tid; Ravnens hug bliver blokeret.
   await page.keyboard.down('ShiftRight');
-  await page.keyboard.down('PageUp');
   await frames(page, 8);
   const stBefore = (await snap(page)).fighters[1].stamina;
-  await page.keyboard.down('KeyR');
-  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlLeft');
   await frames(page, 25);
-  await page.keyboard.up('KeyR');
   let s = await snap(page);
   expect(s.fighters[1].hp).toBe(hpAfterHit);
   expect(s.fighters[1].stamina).toBeLessThan(stBefore);
   await page.keyboard.up('ShiftRight');
-  await page.keyboard.up('PageUp');
   await frames(page, 25);
 
   // Et dræbende hug afslutter runden.
   await page.evaluate(() => { const t = window.__moonknight!.tuning; t.hugMidDamage = 999; t.severChance = 0; });
-  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlLeft');
   await expect.poll(async () => (await snap(page)).phase, { timeout: 30_000 }).toBe('finish');
   s = await snap(page);
   expect(s.winner).toBe('Ravnen');

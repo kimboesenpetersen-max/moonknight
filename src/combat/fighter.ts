@@ -4,7 +4,7 @@ import type { Controls, Height } from '../core/input';
 import type { KnightMods } from '../data/knights';
 import type { Tuning } from '../data/tuning';
 
-export type FState = 'ready' | 'windup' | 'strike' | 'recover' | 'stagger' | 'hitstun' | 'down' | 'dead';
+export type FState = 'ready' | 'windup' | 'strike' | 'recover' | 'stagger' | 'hitstun' | 'dodge' | 'down' | 'dead';
 export type AttackKind = 'hug' | 'stik' | 'riposte';
 export type Part = 'head' | 'torso' | 'swordArm' | 'shieldArm' | 'legL' | 'legR';
 export const PARTS: readonly Part[] = ['head', 'torso', 'swordArm', 'shieldArm', 'legL', 'legR'];
@@ -60,6 +60,8 @@ export interface Fighter {
   buffered: { action: 'attack' | 'thrust' | 'special'; age: number } | null;
   /** Bevægelse fra stikket, gemt så fysikken kan bruge den i delskridt. */
   move: { x: number; y: number };
+  /** Klassisk styring: forsvarstast + op er allerede brugt til en undvigelse. */
+  dodgeLatch: boolean;
   /** Hvem der lagde ham ned eller dræbte ham. */
   killedBy: number | null;
   causeOfDeath: string;
@@ -76,6 +78,8 @@ export type CombatEvent =
   | { type: 'death'; target: number; by: number | null; reason: string }
   | { type: 'exhausted'; f: number }
   | { type: 'whiff'; f: number }
+  | { type: 'dodge'; f: number }
+  | { type: 'evade'; f: number; target: number }
   | { type: 'noRiposte'; f: number };
 
 const none = (): Record<Part, boolean> => ({ head: false, torso: false, swordArm: false, shieldArm: false, legL: false, legR: false });
@@ -90,7 +94,7 @@ export function makeFighter(id: number, name: string, mods: KnightMods, x: numbe
     hp: maxHp, maxHp, stamina: maxStamina, maxStamina, exhausted: false,
     state: 'ready', stateTime: 0, stateDur: 0, attack: null, height: 0,
     blocking: false, blockTime: Infinity, riposteTimer: 0, regenDelay: 0,
-    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 },
+    lost: none(), wounds: zero(), downTime: 0, buffered: null, move: { x: 0, y: 0 }, dodgeLatch: false,
     killedBy: null, causeOfDeath: '',
   };
 }
@@ -156,7 +160,29 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
     f.buffered = null;
     return;
   }
-  f.height = c?.height ?? 0;
+  const classic = !!c?.classic;
+  const up = f.move.y > 0.5, down = f.move.y < -0.5;
+  const forward = f.move.x * f.body.dir > 0.5, back = f.move.x * f.body.dir < -0.5;
+  const defend = !!c?.held.block;
+
+  if (classic) {
+    // Som i originalen: retningen bestemmer handlingen. Forsvar + op = undvig,
+    // forsvar + tilbage/ned = blok (parade, hvis det er i sidste øjeblik).
+    if (!defend || !up) f.dodgeLatch = false;
+    f.height = defend ? (down ? -1 : 1) : up ? 1 : down ? -1 : 0;
+    if (defend || c?.held.attack) { f.move.x = 0; f.move.y = 0; } // man står fast, mens man slår eller forsvarer
+    if (defend && up && !f.dodgeLatch && f.state === 'ready') {
+      f.dodgeLatch = true;
+      startDodge(f, c!.moveX, c!.moveY, t, events);
+      return;
+    }
+  } else {
+    f.height = c?.height ?? 0;
+    if (c?.pressed.dodge && f.state === 'ready') {
+      startDodge(f, c.moveX, c.moveY, t, events);
+      return;
+    }
+  }
   if (c?.pressed.attack) f.buffered = { action: 'attack', age: 0 };
   else if (c?.pressed.thrust) f.buffered = { action: 'thrust', age: 0 };
   else if (c?.pressed.special) f.buffered = { action: 'special', age: 0 };
@@ -171,17 +197,47 @@ export function applyControls(f: Fighter, c: Controls | undefined, t: Tuning, ev
       else events.push({ type: 'noRiposte', f: f.id });
       if (f.state !== 'ready') return;
     } else if (!f.lost.swordArm) {
+      // Klassisk: vent et øjeblik på retningen, hvis man trykkede slå før retningen.
+      const aimed = up || down || forward || back;
+      if (classic && b.action === 'attack' && !aimed && b.age < t.classicAimWindow) {
+        f.blocking = false;
+        return;
+      }
       f.buffered = null;
+      let kind: AttackKind = b.action === 'attack' ? 'hug' : 'stik';
+      if (classic && b.action === 'attack') {
+        kind = forward && !up && !down ? 'stik' : 'hug';
+        f.height = up ? 1 : down ? -1 : 0;
+      }
       // Lige efter en parade bliver ethvert angreb til et lynhurtigt modstød.
-      startAttack(f, f.riposteTimer > 0 ? 'riposte' : b.action === 'attack' ? 'hug' : 'stik', t, events);
+      startAttack(f, f.riposteTimer > 0 ? 'riposte' : kind, t, events);
       return;
     }
   }
 
-  const wantBlock = !!c?.held.block && !f.lost.shieldArm;
+  const wantBlock = defend && !f.lost.shieldArm && !(classic && up);
   if (wantBlock && !f.blocking) f.blockTime = 0;
   if (!wantBlock) f.blockTime = Infinity;
   f.blocking = wantBlock;
+}
+
+/** Undvigelse: et hurtigt spring (som standard ind i billedet), hvor man ikke kan rammes et øjeblik. */
+function startDodge(f: Fighter, mx: number, my: number, t: Tuning, events: CombatEvent[]): void {
+  if (f.stamina < t.dodgeStamina * 0.5) {
+    events.push({ type: 'noRiposte', f: f.id });
+    return;
+  }
+  spend(f, t.dodgeStamina, t, events);
+  f.buffered = null;
+  setState(f, 'dodge', t.dodgeTime);
+  // Op (ind i billedet) som standard; skråt op tager også lidt til siden.
+  let dz = my > 0.3 ? -1 : my < -0.3 ? 1 : -1;
+  let dx = Math.abs(mx) > 0.3 ? Math.sign(mx) * 0.7 : 0;
+  const l = Math.hypot(dx, dz);
+  dx /= l; dz /= l;
+  f.body.vx = dx * t.dodgeSpeed;
+  f.body.vz = dz * t.dodgeSpeed;
+  events.push({ type: 'dodge', f: f.id });
 }
 
 /** Fremskriver timere: optræk → hug → komme sig, vaklen, udholdenhed og forblødning. */
@@ -262,6 +318,10 @@ export function moveFighter(f: Fighter, target: Fighter | null, t: Tuning, dt: n
     const dvx = wx - b.vx, dvz = wz - b.vz, dl = Math.hypot(dvx, dvz);
     if (dl <= rate) { b.vx = wx; b.vz = wz; }
     else { b.vx += (dvx / dl) * rate; b.vz += (dvz / dl) * rate; }
+  } else if (st === 'dodge') {
+    const k = Math.max(0, 1 - 4 * dt);
+    b.vx *= k;
+    b.vz *= k;
   } else {
     // Under angreb og vaklen står man plantet; kun lunge og tilbageslag flytter en.
     const k = Math.max(0, 1 - t.decel * 0.6 * dt);
@@ -358,6 +418,15 @@ export function resolveStrikes(fighters: readonly Fighter[], t: Tuning, rnd: () 
       // Kun det, der står foran sværdet og på næsten samme dybde, kan rammes.
       if (ahead < -g.body.radius * 0.5 || ahead > reach + g.body.radius * 0.5) continue;
       if (Math.abs(g.body.z - f.body.z) > t.depthReach) continue;
+      // Midt i en undvigelse kan man ikke rammes.
+      if (g.state === 'dodge' && g.stateTime < t.dodgeInvuln) {
+        if (!f.attack!.done) {
+          f.attack!.done = true;
+          events.push({ type: 'evade', f: g.id, target: f.id });
+        }
+        best = null;
+        break;
+      }
       if (ahead < bestD) { bestD = ahead; best = g; }
     }
     if (!best) continue;
